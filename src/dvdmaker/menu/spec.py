@@ -190,6 +190,7 @@ class MenuSpec(BaseModel):
         """The template's preset look, with any sections the caller overrides."""
         from dvdmaker.menu.templates import preset
 
+        overrides.pop("template", None)  # a full design passed as overrides carries its own template name
         base = preset(Template(template))
         if not overrides:
             return base

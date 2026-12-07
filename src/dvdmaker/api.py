@@ -148,7 +148,7 @@ def make_plan(req: PlanRequest):
 
 def resolve_spec(template: str, overrides: Optional[dict] = None) -> MenuSpec:
     """A built-in template name, or 'custom:<name>' for one saved in the Menu Designer."""
-    overrides = overrides or {}
+    overrides = {k: v for k, v in (overrides or {}).items() if k != "template"}
     if template.startswith("custom:"):
         saved = config.load_templates().get(template[7:])
         if saved is None:

@@ -35,3 +35,13 @@ def test_path_mapping_longest_prefix():
     assert map_path("/data/tv/Show/S01E01.mkv", maps) == "/media/TV/Show/S01E01.mkv"
     assert map_path("/data/movies/x.mkv", maps) == "/media/movies/x.mkv"
     assert map_path("/database/x", maps) == "/database/x"
+
+
+def test_full_design_as_overrides():
+    """The Disc Planner sends a whole Menu Designer design as overrides (it includes 'template')."""
+    design = MenuSpec.from_template("kids", background={"kind": "collage"}).model_dump(mode="json")
+    s = MenuSpec.from_template("classic", **design)
+    assert s.background.kind.value == "collage" and s.buttons.font == "Fredoka"
+    from dvdmaker.api import resolve_spec
+    assert resolve_spec("classic", design).background.kind.value == "collage"
+    assert resolve_spec("kids", {"template": "kids", "buttons": {"uppercase": True}}).buttons.uppercase
