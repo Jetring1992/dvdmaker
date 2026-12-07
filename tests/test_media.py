@@ -1,0 +1,61 @@
+import httpx
+import pytest
+
+from dvdmaker.media.jellyfin import JellyfinServer
+from dvdmaker.media.plex import PlexServer
+
+
+def jf_handler(request: httpx.Request):
+    p = request.url.path
+    if p.endswith("/Users"):
+        return httpx.Response(200, json=[{"Id": "u1", "Policy": {"IsAdministrator": True}}])
+    if p.endswith("/Views"):
+        return httpx.Response(200, json={"Items": [{"Id": "lib1", "Name": "Shows", "CollectionType": "tvshows"}]})
+    if p.endswith("/Users/u1/Items"):
+        return httpx.Response(200, json={"Items": [{
+            "Id": "e1", "Type": "Episode", "Name": "Low Tide", "IndexNumber": 1, "SeriesName": "Harbor Lights",
+            "RunTimeTicks": 46 * 60 * 10_000_000, "Path": "/data/tv/x.mkv", "ImageTags": {"Primary": "a"},
+            "ParentBackdropItemId": "s1",
+            "MediaStreams": [
+                {"Type": "Video", "Width": 3840, "Height": 2160, "VideoRange": "HDR", "RealFrameRate": 23.976},
+                {"Type": "Audio", "Language": "eng", "Channels": 6, "Codec": "eac3"},
+                {"Type": "Subtitle", "Language": "eng", "Codec": "subrip", "IsForced": True}],
+            "Chapters": [{"StartPositionTicks": 0, "Name": "Intro"}, {"StartPositionTicks": 6000000000, "Name": "Act 1"}]}]})
+    return httpx.Response(404)
+
+
+async def test_jellyfin_parses_items():
+    s = JellyfinServer("http://jf:8096", "key", transport=httpx.MockTransport(jf_handler))
+    libs = await s.libraries()
+    assert libs[0].kind == "tvshows"
+    [ep] = await s.items("lib1")
+    assert ep.kind == "episode" and ep.hdr and ep.duration == 2760
+    assert ep.audio[0].channels == 6 and ep.subtitles[0].forced
+    assert ep.chapters[1].start == 600 and ep.chapters[1].name == "Act 1"
+    assert "Backdrop" in ep.images["backdrop"] and "/Items/s1/" in ep.images["backdrop"]
+
+
+async def test_emby_uses_emby_prefix():
+    s = JellyfinServer("http://emby:8096", "key", kind="emby", transport=httpx.MockTransport(jf_handler))
+    assert s.base.endswith("/emby")
+
+
+def plex_handler(request: httpx.Request):
+    if request.url.path == "/library/sections":
+        return httpx.Response(200, json={"MediaContainer": {"Directory": [{"key": "1", "title": "Movies", "type": "movie"}]}})
+    if request.url.path == "/library/sections/1/all":
+        return httpx.Response(200, json={"MediaContainer": {"Metadata": [{
+            "ratingKey": 9, "type": "movie", "title": "Charade", "year": 1963, "duration": 113 * 60000,
+            "thumb": "/t", "art": "/a", "theme": "/th",
+            "Media": [{"width": 1920, "height": 1080, "Part": [{"file": "/movies/Charade.mkv", "Stream": [
+                {"streamType": 1, "frameRate": "23.976"}, {"streamType": 2, "languageCode": "eng", "channels": 2}]}]}],
+            "Chapter": [{"startTimeOffset": 0, "tag": "Opening"}]}]}})
+    return httpx.Response(404)
+
+
+async def test_plex_parses_items():
+    s = PlexServer("http://plex:32400", "tok", transport=httpx.MockTransport(plex_handler))
+    assert (await s.libraries())[0].kind == "movies"
+    [m] = await s.items("1")
+    assert m.path == "/movies/Charade.mkv" and m.duration == 6780 and m.fps == pytest.approx(23.976)
+    assert m.images["backdrop"].endswith("/a?X-Plex-Token=tok") and m.theme_song

@@ -1,0 +1,11 @@
+{
+  "title": "Night of the Living Dead",
+  "year": "1968",
+  "synopsis": "Strangers barricade themselves in a farmhouse as the dead rise across the Pennsylvania countryside.",
+  "backdrop": "/media/Movies/Night of the Living Dead (1968)/backdrop.jpg",
+  "poster": "/media/Movies/Night of the Living Dead (1968)/poster.jpg",
+  "titles": [
+    {"name": "Night of the Living Dead", "source": "/media/Movies/Night of the Living Dead (1968)/Night of the Living Dead (1968).mkv"}
+  ],
+  "audio_tracks": [{"lang": "en", "label": "English"}]
+}

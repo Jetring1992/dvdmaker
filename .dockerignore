@@ -1,0 +1,9 @@
+.git
+**/__pycache__
+.pytest_cache
+fonts
+work
+output
+config
+previews
+*.iso

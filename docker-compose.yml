@@ -1,0 +1,21 @@
+services:
+  dvdmaker:
+    build: .
+    image: ghcr.io/jetring1992/dvdmaker:latest
+    container_name: dvdmaker
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./config:/config
+      - /mnt/user/media:/media:ro
+      - /mnt/cache/appdata/dvdmaker/work:/work
+      - ./output:/output
+    devices:
+      - /dev/sr0:/dev/sr0
+      - /dev/sg1:/dev/sg1
+      - /dev/dri:/dev/dri      # Intel Quick Sync; remove if you have no Intel graphics
+    # NVIDIA: uncomment
+    # runtime: nvidia
+    # environment:
+    #   - NVIDIA_VISIBLE_DEVICES=all
+    restart: unless-stopped

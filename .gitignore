@@ -1,0 +1,14 @@
+__pycache__/
+*.egg-info/
+.pytest_cache/
+/fonts/
+/work/
+/output/
+/config/
+/previews/
+*.iso
+*.mpg
+*.vob
+.venv/
+src/*.egg-info/
+build/
