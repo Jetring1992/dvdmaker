@@ -8,7 +8,14 @@
   :root { --bg:#0F1115; --card:#171A21; --line:#262A33; --text:#E8EAED; --muted:#9AA0AA; --accent:#F5A524; --ok:#8FD19E; --bad:#FF9C8A; }
   * { box-sizing: border-box; }
   body { margin:0; background:var(--bg); color:var(--text); font:15px/1.45 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
-  main { max-width: 1100px; margin: 0 auto; padding: 24px 20px 60px; display:flex; flex-direction:column; gap:18px; }
+  .app { display:flex; flex-wrap:wrap; min-height:100vh; }
+  nav { flex:1 1 220px; max-width:100%; background:#0B0D11; border-right:1px solid #232733; padding:22px 14px; display:flex; flex-direction:column; gap:6px; }
+  nav .brand { display:flex; align-items:center; gap:10px; padding:0 8px 18px; font-size:19px; font-weight:700; }
+  nav a { display:flex; align-items:center; gap:12px; height:44px; padding:0 12px; border-radius:9px; color:#A9AEB7; text-decoration:none; font-weight:600; }
+  nav a.on { background:#1E222C; color:#fff; } nav a:hover { color:#fff; }
+  nav .badge { margin-left:auto; min-width:20px; height:20px; padding:0 6px; border-radius:10px; background:var(--accent); color:#1A1206; font-size:11px; font-weight:700; display:none; align-items:center; justify-content:center; }
+  main { flex:999 1 560px; min-width:0; max-width: 1100px; padding: 24px 28px 60px; display:flex; flex-direction:column; gap:18px; }
+  [data-view] { display:none; } [data-view].show { display:block; }
   header { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; }
   h1 { margin:0; font-size:28px; } h2 { margin:0 0 12px; font-size:18px; }
   .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:18px; }
@@ -30,14 +37,23 @@
 </style>
 </head>
 <body>
+<div class="app">
+<nav aria-label="Main">
+  <div class="brand"><svg width="28" height="28" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="14" fill="none" stroke="#F5A524" stroke-width="2.5"/><circle cx="16" cy="16" r="4" fill="#F5A524"/></svg>DVD Maker</div>
+  <a href="#make" data-nav="make">Make a disc</a>
+  <a href="#jobs" data-nav="jobs">Burn queue <span class="badge" id="jobBadge"></span></a>
+  <a href="#isos" data-nav="isos">Disc images</a>
+  <a href="#settings" data-nav="settings">Settings</a>
+</nav>
 <main>
   <header>
-    <h1>DVD Maker</h1>
+    <h1 id="viewTitle">Make a disc</h1>
     <div class="row" id="status"></div>
   </header>
 
-  <section class="card" id="serverCard" hidden>
-    <h2>Connect your Plex server</h2>
+  <section class="card" id="serverCard" data-view="settings">
+    <h2>Plex server</h2>
+    <p id="srvNow" class="muted"></p>
     <p class="muted">Find your token in Plex Web: open any movie → ⋯ → Get Info → View XML. It's the <b>X-Plex-Token</b> at the end of the address.</p>
     <div class="row">
       <label style="flex:1 1 260px">SERVER ADDRESS<input id="srvUrl" placeholder="http://192.168.25.6:32400"></label>
@@ -47,8 +63,8 @@
     <p class="err" id="srvErr"></p>
   </section>
 
-  <section class="card">
-    <h2>Make a disc</h2>
+  <section class="card" data-view="make">
+    <p class="muted" id="needServer" hidden>First connect your Plex server under <a href="#settings" style="color:var(--accent)">Settings</a>.</p>
     <div class="row">
       <label style="flex:3 1 240px">MOVIE OR SHOW<input id="title" placeholder="e.g. Night of the Living Dead"></label>
       <label style="flex:1 1 90px">SEASON (TV)<input id="season" type="number" min="0" placeholder="—"></label>
@@ -64,17 +80,21 @@
     <p class="muted" id="tplDesc"></p>
   </section>
 
-  <section class="card">
+  <section class="card" data-view="make jobs">
     <h2>Jobs</h2>
     <div id="jobs"><p class="muted">Nothing yet.</p></div>
   </section>
 
-  <section class="card">
-    <h2>Disc images</h2>
+  <section class="card" data-view="isos">
     <p class="muted">Put a blank DVD-R in the drive, then press Burn. Every disc is read back and checked, then ejected.</p>
     <div id="isos"></div>
   </section>
+  <section class="card" data-view="settings">
+    <h2>Hardware</h2>
+    <div id="hwNotes" class="muted"></div>
+  </section>
 </main>
+</div>
 <script>
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -91,13 +111,28 @@ async function init() {
   $('template').onchange = () => { $('tplDesc').textContent = templates.find((t) => t.id === $('template').value).description; };
   $('template').onchange();
   const settings = await api('/api/settings');
-  $('serverCard').hidden = settings.servers.length > 0;
+  serverInfo(settings);
   status(settings);
+  window.onhashchange = route; route();
   refresh(); setInterval(refresh, 2000);
+}
+const TITLES = { make: 'Make a disc', jobs: 'Burn queue', isos: 'Disc images', settings: 'Settings' };
+function route() {
+  const v = (location.hash || '#make').slice(1);
+  document.querySelectorAll('[data-view]').forEach((el) => el.classList.toggle('show', el.dataset.view.split(' ').includes(v)));
+  document.querySelectorAll('[data-nav]').forEach((a) => a.classList.toggle('on', a.dataset.nav === v));
+  $('viewTitle').textContent = TITLES[v] || 'DVD Maker';
+}
+function serverInfo(settings) {
+  const s = settings.servers[0];
+  $('srvNow').innerHTML = s ? `Connected to <b>${esc(s.url)}</b>. Enter a new address and token to replace it.`
+    : 'Find your token in Plex Web: open any movie → ⋯ → Get Info → View XML. It is the <b>X-Plex-Token</b> at the end of the address.';
+  $('needServer').hidden = !!s;
 }
 async function status(settings) {
   const chips = [];
   const hw = await api('/api/hardware').catch(() => null);
+  if (hw) $('hwNotes').innerHTML = hw.notes.map((n) => `<p>${esc(n)}</p>`).join('') || '<p>Encoding on the CPU.</p>';
   if (hw) chips.push(`<span class="chip"><span class="dot ok"></span>Encoding: ${hw.best === 'qsv' ? 'Intel GPU' : hw.best === 'nvidia' ? 'NVIDIA + CPU' : 'CPU'}</span>`);
   const drives = await api('/api/drives').catch(() => []);
   const d = drives[0];
@@ -107,7 +142,7 @@ async function status(settings) {
 }
 async function addServer() {
   $('srvErr').textContent = '';
-  try { await api('/api/servers', { kind: 'plex', url: $('srvUrl').value, token: $('srvToken').value }); $('serverCard').hidden = true; status(await api('/api/settings')); }
+  try { await api('/api/servers', { kind: 'plex', url: $('srvUrl').value, token: $('srvToken').value }); const st = await api('/api/settings'); serverInfo(st); status(st); location.hash = '#make'; }
   catch (e) { $('srvErr').textContent = e.message; }
 }
 async function make(preview) {
@@ -115,11 +150,11 @@ async function make(preview) {
   const body = { title: $('title').value.trim(), template: $('template').value, disc_type: $('disc').value, priority: $('priority').value, preview };
   if ($('season').value !== '') body.season = Number($('season').value);
   if ($('year').value !== '') body.year = Number($('year').value);
-  try { await api('/api/make', body); refresh(); } catch (e) { alertBox(e.message); }
+  try { await api('/api/make', body); refresh(); if (!preview) location.hash = '#jobs'; } catch (e) { alertBox(e.message); }
 }
 function alertBox(msg) { $('jobs').insertAdjacentHTML('afterbegin', `<p class="err">${esc(msg)}</p>`); }
 async function burn(iso) {
-  try { await api('/api/burn', { iso }); refresh(); } catch (e) { alertBox(e.message); }
+  try { await api('/api/burn', { iso }); refresh(); location.hash = '#jobs'; } catch (e) { alertBox(e.message); }
 }
 const STATE = { queued: 'Queued', menus: 'Working', encoding: 'Encoding', authoring: 'Authoring', waiting_for_disc: 'Waiting for disc', burning: 'Burning', verifying: 'Verifying', done: 'Done', failed: 'Failed' };
 async function refresh() {
@@ -131,6 +166,8 @@ async function refresh() {
       ${j.error ? `<div class="err">${esc(j.error)}</div>` : ''}
       ${(j.discs || []).map((d) => d.previews ? `<div class="muted">${esc(d.name)} · ${d.titles} title(s)</div><div class="grid">${d.previews.map((p) => `<a href="${p}" target="_blank"><img src="${p}" loading="lazy"></a>`).join('')}</div>` : `<div class="muted">${esc(d.name)} ready</div>`).join('')}
     </div>`).join('');
+  const active = jobs.filter((j) => !['done', 'failed'].includes(j.state)).length;
+  $('jobBadge').textContent = active; $('jobBadge').style.display = active ? 'flex' : 'none';
   const isos = await api('/api/isos').catch(() => []);
   $('isos').innerHTML = isos.length ? isos.map((i) => `<div class="iso"><span>${esc(i.name)} <span class="muted">· ${i.gb} GB</span></span><button class="primary" onclick="burn('${esc(i.name)}')">Burn</button></div>`).join('') : '<p class="muted">None yet.</p>';
 }
