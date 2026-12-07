@@ -45,6 +45,8 @@ dvdmaker disc content.json --template cinematic --iso movie.iso
 
 `content.json` is a `DiscContent` (`src/dvdmaker/models.py`): title, art paths, and the titles with their source files.
 
+See [ROADMAP.md](ROADMAP.md) for what is coming, including Blu-ray.
+
 ## Install on Unraid
 
 Use the template in `unraid/dvdmaker.xml` (Community Applications listing to follow). You map:
