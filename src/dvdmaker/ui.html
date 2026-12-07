@@ -27,10 +27,11 @@
     nav { position:fixed; top:56px; bottom:0; left:0; z-index:25; margin-left:0; }
     body.nav-closed nav { margin-left:-221px; }
     body:not(.nav-closed) .scrim { display:block; position:fixed; inset:56px 0 0 0; background:rgba(0,0,0,.5); z-index:20; }
-    .top .stats .chip:not(.drive) { display:none; }
+    .top .stats .chip.compact { display:inline-flex !important; } .top .stats .chip.full { display:none; } .top .stats .chip.drive .txt { display:none; }
   }
   .badge { margin-left:auto; min-width:20px; height:20px; padding:0 6px; border-radius:10px; background:var(--accent); color:#1A1206; font-size:11px; font-weight:700; display:none; align-items:center; justify-content:center; }
   main { flex:1; min-width:0; padding:20px 28px 60px; display:flex; flex-direction:column; gap:18px; }
+  .chip.compact { display:none; }
   .chip { display:inline-flex; align-items:center; gap:6px; padding:5px 10px; border-radius:20px; background:var(--card); border:1px solid var(--line); font-size:12px; font-variant-numeric:tabular-nums; white-space:nowrap; }
   .dot { width:8px; height:8px; border-radius:4px; background:var(--muted); } .dot.ok { background:var(--ok); } .dot.warn { background:var(--accent); }
   h1 { margin:0; font-size:26px; } h2 { margin:0 0 12px; font-size:18px; } h3 { margin:0 0 8px; font-size:12px; color:var(--muted); letter-spacing:.06em; }
@@ -342,11 +343,14 @@ function route() {
 async function stats() {
   const [s, d] = await Promise.all([api('/api/stats').catch(() => ({})), api('/api/drives').catch(() => [])]);
   const c = [];
-  if (s.cpu != null) c.push(`<span class="chip">CPU ${s.cpu.toFixed(0)}%</span>`);
-  if (s.ram_total_gb) c.push(`<span class="chip">RAM ${s.ram_used_gb}/${s.ram_total_gb} GB</span>`);
-  if (s.gpu) c.push(`<span class="chip">GPU ${s.gpu.util.toFixed(0)}% · ${s.gpu.mem_used_gb}/${s.gpu.mem_total_gb} GB · ${s.gpu.temp.toFixed(0)}°C</span>`);
+  const ramPct = s.ram_total_gb ? Math.round(100 * s.ram_used_gb / s.ram_total_gb) : null;
+  const compact = [s.cpu != null ? `CPU ${s.cpu.toFixed(0)}%` : '', ramPct != null ? `RAM ${ramPct}%` : '', s.gpu ? `GPU ${s.gpu.util.toFixed(0)}%` : ''].filter(Boolean).join(' · ');
+  if (compact) c.push(`<span class="chip compact">${compact}</span>`);
+  if (s.cpu != null) c.push(`<span class="chip full">CPU ${s.cpu.toFixed(0)}%</span>`);
+  if (s.ram_total_gb) c.push(`<span class="chip full">RAM ${s.ram_used_gb}/${s.ram_total_gb} GB</span>`);
+  if (s.gpu) c.push(`<span class="chip full">GPU ${s.gpu.util.toFixed(0)}% · ${s.gpu.mem_used_gb}/${s.gpu.mem_total_gb} GB · ${s.gpu.temp.toFixed(0)}°C</span>`);
   const dr = d[0];
-  c.push(dr ? `<span class="chip drive"><span class="dot ${dr.media.blank ? 'ok' : 'warn'}"></span>${dr.media.present ? (dr.media.blank ? 'Blank ' + esc(dr.media.kind) : 'Disc not blank') : 'No disc'}</span>` : `<span class="chip drive"><span class="dot warn"></span>No drive</span>`);
+  c.push(dr ? `<span class="chip drive" title="Drive"><span class="dot ${dr.media.blank ? 'ok' : 'warn'}"></span><span class="txt">${dr.media.present ? (dr.media.blank ? 'Blank ' + esc(dr.media.kind) : 'Disc not blank') : 'No disc'}</span></span>` : `<span class="chip drive"><span class="dot warn"></span><span class="txt">No drive</span></span>`);
   $('stats').innerHTML = c.join('');
   const card = (title, body) => `<div style="padding:12px; background:#151820; border:1px solid #232733; border-radius:10px; display:flex; flex-direction:column; gap:6px"><span style="font-size:11px; font-weight:700; letter-spacing:.06em; color:var(--muted)">${title}</span>${body}</div>`;
   const dotline = (ok, text, warn) => `<span style="display:flex; align-items:center; gap:6px; font-size:12px; ${ok ? '' : 'color:var(--muted)'}"><span class="dot ${ok ? 'ok' : warn ? 'warn' : ''}"></span>${text}</span>`;
@@ -356,7 +360,10 @@ async function stats() {
   const kinds = ['plex', 'jellyfin', 'emby'];
   const srvBody = kinds.map((k) => { const sv = servers.find((x) => x.kind === k); const name = k[0].toUpperCase() + k.slice(1);
     return sv ? dotline(serverOk[sv.id] !== false, name + (serverOk[sv.id] === false ? ' · not reachable' : ''), true) : dotline(false, name + ' · not set up'); }).join('');
-  $('navStatus').innerHTML = card('DRIVE', driveBody) + card('SERVERS', srvBody);
+  const line = (k, v) => `<span style="display:flex; justify-content:space-between; font-size:12px"><span class="muted">${k}</span><span style="font-variant-numeric:tabular-nums">${v}</span></span>`;
+  const sysBody = (s.cpu != null ? line('CPU', s.cpu.toFixed(0) + '%') : '') + (s.ram_total_gb ? line('RAM', `${s.ram_used_gb} / ${s.ram_total_gb} GB`) : '') +
+    (s.gpu ? line('GPU', `${s.gpu.util.toFixed(0)}% · ${s.gpu.temp.toFixed(0)}°C`) + line('GPU memory', `${s.gpu.mem_used_gb} / ${s.gpu.mem_total_gb} GB`) : '');
+  $('navStatus').innerHTML = (sysBody ? card('SYSTEM', sysBody) : '') + card('DRIVE', driveBody) + card('SERVERS', srvBody);
 }
 const serverOk = {};
 async function checkServers() { for (const sv of servers) { try { await api(`/api/servers/${sv.id}/ping`); serverOk[sv.id] = true; } catch (e) { serverOk[sv.id] = false; } } }
