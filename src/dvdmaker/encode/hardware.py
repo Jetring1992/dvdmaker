@@ -48,33 +48,55 @@ def _run(cmd: List[str], timeout: int = 10) -> str:
         return ""
 
 
+def _succeeds(cmd: List[str], timeout: int = 30) -> bool:
+    try:
+        return subprocess.run(cmd, capture_output=True, timeout=timeout).returncode == 0
+    except Exception:
+        return False
+
+
 def _ffmpeg_has(name: str) -> bool:
     return re.search(rf"\b{name}\b", _run(["ffmpeg", "-hide_banner", "-encoders"])) is not None
+
+
+def _qsv_mpeg2_works(dev: str) -> bool:
+    """The real test: encode a few frames of MPEG-2 on this GPU."""
+    return _succeeds(["ffmpeg", "-hide_banner", "-v", "error", "-init_hw_device", f"qsv=hw:{dev}",
+                      "-filter_hw_device", "hw", "-f", "lavfi", "-i", "testsrc2=s=720x480:d=0.2",
+                      "-vf", "format=nv12,hwupload=extra_hw_frames=16", "-c:v", "mpeg2_qsv", "-f", "null", "-"])
+
+
+def _cuda_works() -> bool:
+    return _succeeds(["ffmpeg", "-hide_banner", "-v", "error", "-init_hw_device", "cuda=gpu",
+                      "-f", "lavfi", "-i", "nullsrc=d=0.1", "-f", "null", "-"])
 
 
 @lru_cache(maxsize=1)
 def detect() -> Hardware:
     hw = Hardware()
-    # Intel: a render node whose VA-API driver offers MPEG-2 encoding
-    for node in sorted(p for p in os.listdir("/dev/dri") if p.startswith("renderD")) if os.path.isdir("/dev/dri") else []:
+    # Intel: try an actual MPEG-2 encode on each render node
+    nodes = sorted(p for p in os.listdir("/dev/dri") if p.startswith("renderD")) if os.path.isdir("/dev/dri") else []
+    for node in nodes:
         dev = f"/dev/dri/{node}"
-        info = _run(["vainfo", "--display", "drm", "--device", dev]) if shutil.which("vainfo") else ""
-        if "VAProfileMPEG2Main" in info and re.search(r"VAProfileMPEG2Main\s*:\s*VAEntrypointEncSlice", info):
-            if _ffmpeg_has("mpeg2_qsv"):
-                hw.encoders.insert(0, Encoder.QSV)
-                hw.intel_device = dev
-                hw.notes.append(f"Intel Quick Sync can encode MPEG-2 on {dev}.")
+        if _ffmpeg_has("mpeg2_qsv") and _qsv_mpeg2_works(dev):
+            hw.encoders.insert(0, Encoder.QSV)
+            hw.intel_device = dev
+            hw.notes.append(f"Intel Quick Sync can encode MPEG-2 on {dev}: the whole DVD encode runs on the GPU.")
             break
-        if "iHD" in info or "i965" in info:
-            hw.notes.append(f"Intel GPU found on {dev}, but its driver can't encode MPEG-2 "
-                            "(older/newer generation, or the free iHD driver build).")
+    if nodes and Encoder.QSV not in hw.encoders:
+        hw.notes.append(f"A GPU is present ({', '.join(nodes)}) but can't encode MPEG-2. That's expected for AMD, "
+                        "Intel Arc and Core Ultra (Meteor Lake or newer); encoding runs on the CPU.")
     # NVIDIA
     if shutil.which("nvidia-smi"):
         name = _run(["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"]).strip().splitlines()
-        if name and "failed" not in name[0].lower():
-            hw.nvidia_name = name[0]
-            idx = 1 if Encoder.QSV in hw.encoders else 0
-            hw.encoders.insert(idx, Encoder.NVIDIA)
-            hw.notes.append(f"{name[0]}: decoding, HDR tone-mapping and resizing on the GPU. "
-                            "NVIDIA cards can't encode MPEG-2, so that step runs on the CPU.")
+        if name and "failed" not in name[0].lower() and "not found" not in name[0].lower():
+            if _cuda_works():
+                hw.nvidia_name = name[0]
+                idx = 1 if Encoder.QSV in hw.encoders else 0
+                hw.encoders.insert(idx, Encoder.NVIDIA)
+                hw.notes.append(f"{name[0]}: decoding, HDR tone-mapping and resizing on the GPU. "
+                                "NVIDIA cards can't encode MPEG-2, so that step runs on the CPU.")
+            else:
+                hw.notes.append(f"{name[0]} is visible but FFmpeg can't use it. Set "
+                                "NVIDIA_DRIVER_CAPABILITIES=all on the container.")
     return hw

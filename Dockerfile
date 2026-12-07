@@ -7,6 +7,9 @@ ENV DEBIAN_FRONTEND=noninteractive \
     DVDMAKER_WORK=/work \
     DVDMAKER_OUTPUT=/output \
     VIDEO_FORMAT=NTSC \
+    LIBVA_DRIVER_NAME=iHD \
+    LIBVA_DRIVERS_PATH=/usr/lib/jellyfin-ffmpeg/lib/dri:/usr/lib/x86_64-linux-gnu/dri \
+    NVIDIA_DRIVER_CAPABILITIES=all \
     PATH=/opt/venv/bin:/usr/lib/jellyfin-ffmpeg:$PATH
 
 # jellyfin-ffmpeg: FFmpeg with Intel Quick Sync (incl. the full-feature iHD driver that can

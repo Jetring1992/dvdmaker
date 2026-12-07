@@ -21,5 +21,6 @@
   <Config Name="Optical drive (SCSI generic)" Target="/dev/sg1" Default="/dev/sg1" Mode="" Type="Device" Display="always" Required="false" Description="The /dev/sg* that lsscsi -g lists next to your drive. Needed for burning.">/dev/sg1</Config>
   <Config Name="Intel GPU" Target="/dev/dri" Default="/dev/dri" Mode="" Type="Device" Display="always" Required="false" Description="For Quick Sync. Remove if you have no Intel graphics.">/dev/dri</Config>
   <Config Name="TV standard" Target="VIDEO_FORMAT" Default="NTSC|PAL" Mode="" Type="Variable" Display="advanced" Required="false">NTSC</Config>
-  <Config Name="NVIDIA GPU (optional)" Target="NVIDIA_VISIBLE_DEVICES" Default="" Mode="" Type="Variable" Display="advanced" Required="false" Description="Your GPU's UUID, and add --runtime=nvidia to Extra Parameters."></Config>
+  <Config Name="NVIDIA GPU (optional)" Target="NVIDIA_VISIBLE_DEVICES" Default="" Mode="" Type="Variable" Display="advanced" Required="false" Description="Your GPU's UUID from Settings › Nvidia Driver. Also add --runtime=nvidia to Extra Parameters."></Config>
+  <Config Name="NVIDIA capabilities" Target="NVIDIA_DRIVER_CAPABILITIES" Default="all" Mode="" Type="Variable" Display="advanced" Required="false" Description="Leave as 'all' so FFmpeg can use the GPU for video.">all</Config>
 </Container>
