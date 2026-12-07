@@ -83,6 +83,8 @@ src/dvdmaker/
 
 ## Credits
 
+Created by [Jetring1992](https://github.com/Jetring1992).
+
 Bitrate budgeting, DVD-9 layer-break calculation and PGS subtitle conversion are adapted from [DVDCompress](https://github.com/hoveeman/DVDCompress) by Trent Hoverman (MIT). See `THIRD_PARTY_NOTICES.md`.
 
 ## License
