@@ -83,7 +83,10 @@ def build_disc(content: DiscContent, spec: MenuSpec, workdir: str | Path, iso_pa
         tdir.mkdir(exist_ok=True)
         job = EncodeJob(
             source=t.source, standard=spec.standard, aspect=spec.aspect, video_kbps=kbps,
-            audio=[AudioOut(a, channels=info.audio[a].channels if a < len(info.audio) else 2) for a in order],
+            # each title picks its own tracks (mixes combine files with different track layouts)
+            audio=[AudioOut(a, channels=info.audio[a].channels)
+                   for a in sorted(range(len(info.audio)), key=lambda a: (_rank(info.audio[a].lang, audio_langs), a))[:n_audio]]
+            or [AudioOut(0)],
             src_dar=info.dar, hdr=info.hdr, film=spec.standard == TVStandard.NTSC and is_film_rate(info.fps),
             encoder=enc, intel_device=hw.intel_device,
         )

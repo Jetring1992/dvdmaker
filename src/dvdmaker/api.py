@@ -794,6 +794,8 @@ def _run_build(job: Job, req: BuildRequest, n: int):
     from dvdmaker.encode.hardware import Encoder
 
     disc = req.discs[n - 1]
+    if job.state == "cancelled":
+        return
     if True:
         try:
             s = config.load()
@@ -807,6 +809,8 @@ def _run_build(job: Job, req: BuildRequest, n: int):
             spec = resolve_spec(req.template, req.menu)
 
             def progress(stage, frac):
+                if job.state == "cancelled":
+                    raise RuntimeError("cancelled")
                 job.stage, job.progress = stage, frac
                 job.state = "encoding" if stage.startswith("Encoding") else "authoring"
 
@@ -820,6 +824,10 @@ def _run_build(job: Job, req: BuildRequest, n: int):
             job.state, job.stage, job.progress = "done", "Ready", 1.0
             notify.send("insert", "Disc image ready", f"{job.title}: put a blank disc in the drive and press Burn.")
         except Exception as e:
+            if job.state == "cancelled":
+                import shutil as sh
+                sh.rmtree(config.WORK_DIR / _slug(disc.label or f"{req.title} d{n}"), ignore_errors=True)
+                return
             job.state, job.error = "failed", str(e)[-1500:]
             notify.send("failed", "Disc build failed", f"{job.title}: {job.error[-300:]}")
             return
@@ -853,3 +861,43 @@ async def search(server_id: str, q: str):
     """Movies and shows across the server's libraries whose title contains q."""
     found = await _server(server_id).find(q)
     return [x.model_dump() for x in found if x.kind in ("movie", "series", "video")][:20]
+
+
+# ---------------------------------------------------------------- queue housekeeping
+
+
+@app.delete("/api/jobs/{job_id}")
+def remove_job(job_id: str):
+    """Remove a finished job, cancel a waiting one, or stop one that is encoding."""
+    job = _jobs.get(job_id)
+    if not job:
+        raise HTTPException(404, "no such job")
+    if job.state in ("burning", "verifying"):
+        raise HTTPException(409, "a burn can't be stopped safely once it has started")
+    if job.state in ("done", "failed", "cancelled"):
+        _jobs.pop(job_id, None)
+        return {"removed": True}
+    was_running = job.state in ("menus", "encoding", "authoring")
+    job.state, job.stage = "cancelled", "Cancelled"
+    if was_running:
+        from dvdmaker.encode.run import stop_all
+        stop_all()
+    return {"cancelled": True}
+
+
+@app.post("/api/jobs/clear")
+def clear_jobs():
+    for jid in [j.id for j in _jobs.values() if j.state in ("done", "failed", "cancelled")]:
+        _jobs.pop(jid, None)
+    return {"ok": True}
+
+
+@app.delete("/api/isos/{name}")
+def delete_iso(name: str):
+    iso = config.OUTPUT_DIR / Path(name).name
+    if iso.suffix != ".iso" or not iso.exists():
+        raise HTTPException(404, "no such disc image")
+    if any(j.iso == str(iso) and j.state in ("burning", "verifying") for j in _jobs.values()):
+        raise HTTPException(409, "that disc image is being burned")
+    iso.unlink()
+    return {"ok": True}

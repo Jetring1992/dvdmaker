@@ -8,6 +8,17 @@ from typing import Callable, List, Optional
 
 from dvdmaker.encode.pulldown import apply_pulldown
 
+RUNNING: set = set()  # live ffmpeg processes, so a cancelled job can stop them
+
+
+def stop_all() -> None:
+    for proc in list(RUNNING):
+        try:
+            proc.terminate()
+        except OSError:
+            pass
+
+
 _TIME = re.compile(r"time=(\d+):(\d+):(\d+(?:\.\d+)?)")
 
 
@@ -19,6 +30,7 @@ def run_commands(cmds: List[List[str]], duration: float = 0.0,
             continue
         proc = subprocess.Popen(cmd, stderr=subprocess.PIPE, stdout=subprocess.DEVNULL, text=True,
                                 bufsize=1, universal_newlines=True)
+        RUNNING.add(proc)
         tail: List[str] = []
         assert proc.stderr is not None
         for line in proc.stderr:
@@ -27,5 +39,7 @@ def run_commands(cmds: List[List[str]], duration: float = 0.0,
             if m and progress and duration:
                 t = int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3))
                 progress(min(1.0, t / duration))
-        if proc.wait() != 0:
+        code = proc.wait()
+        RUNNING.discard(proc)
+        if code != 0:
             raise RuntimeError(f"{cmd[0]} failed:\n{''.join(tail)}")
