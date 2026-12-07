@@ -547,8 +547,10 @@ def stats():
 
 class DesignLoad(BaseModel):
     server_id: Optional[str] = None
-    item_id: str
+    item_id: Optional[str] = None
     season: Optional[int] = None
+    entries: Optional[List[dict]] = None  # a mix: [{"server_id", "id"}]
+    title: Optional[str] = None
 
 
 _design_cache: Dict[str, DiscContent] = {}
@@ -559,10 +561,25 @@ async def design_content(req: DesignLoad):
     """Download a title's artwork once, for previewing designs with it."""
     from dvdmaker.media.content import movie_content, season_contents
 
+    s = config.load()
+    if req.entries:
+        from dvdmaker.media.content import entries_content
+
+        key = "mix:" + ",".join(f"{e.get('server_id')}:{e['id']}" for e in req.entries)
+        if key not in _design_cache:
+            clients = {x.id: _client(x) for x in s.servers}
+            try:
+                c = await entries_content(clients, [(e.get("server_id") or s.servers[0].id, e["id"]) for e in req.entries[:24]],
+                                          config.WORK_DIR / "art" / ("mix-" + uuid.uuid4().hex[:8]), s.path_mappings,
+                                          title=req.title or "Mix", mix=True)
+            except FileNotFoundError as e:
+                raise HTTPException(404, str(e))
+            _design_cache[key] = c
+        c = _design_cache[key].model_copy(update={"title": req.title or "Mix"})
+        return c
     key = f"{req.server_id}:{req.item_id}:{req.season}"
     if key in _design_cache:
         return _design_cache[key]
-    s = config.load()
     srv = next((x for x in s.servers if x.id == req.server_id), s.servers[0] if s.servers else None)
     if not srv:
         raise HTTPException(400, "connect a media server first")
@@ -571,8 +588,11 @@ async def design_content(req: DesignLoad):
     folder = config.WORK_DIR / "art" / _slug(f"{it.name}-{it.year or ''}-{req.season or ''}")
     try:
         if it.kind == "series":
-            contents, _ = await season_contents(server, it.id, req.season if req.season is not None else 1, folder,
-                                                s.path_mappings)
+            season = req.season
+            if season is None:
+                seasons = sorted((x.index for x in await server.children(it.id) if x.kind == "season" and x.index is not None))
+                season = next((n for n in seasons if n > 0), seasons[0] if seasons else 1)
+            contents, _ = await season_contents(server, it.id, season, folder, s.path_mappings)
             c = contents[0]
         else:
             c = await movie_content(server, it.id, folder, s.path_mappings)
@@ -809,3 +829,10 @@ def build(req: BuildRequest):
 @app.get("/api/servers/{server_id}/items/{item_id}")
 async def one_item(server_id: str, item_id: str):
     return (await _server(server_id).item(item_id)).model_dump()
+
+
+@app.get("/api/servers/{server_id}/search")
+async def search(server_id: str, q: str):
+    """Movies and shows across the server's libraries whose title contains q."""
+    found = await _server(server_id).find(q)
+    return [x.model_dump() for x in found if x.kind in ("movie", "series", "video")][:20]

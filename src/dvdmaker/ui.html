@@ -89,7 +89,8 @@
   <a href="#planner" data-nav="planner"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="4" width="7" height="16" rx="1"/><rect x="14" y="4" width="7" height="16" rx="1"/></svg>Disc Planner <span class="badge" id="mixBadge"></span></a>
   <a href="#designer" data-nav="designer"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 5h18v12H3zM8 21h8M12 17v4M7 9h6M7 12h4"/></svg>Menu Designer</a>
   <a href="#queue" data-nav="queue"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2"/></svg>Queue <span class="badge" id="jobBadge"></span></a>
-  <a href="#settings" data-nav="settings"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg>Settings</a>
+  <a href="#settings" data-nav="settings" id="navSettings"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg>Settings</a>
+  <div id="navStatus" style="margin-top:auto; display:flex; flex-direction:column; gap:10px; padding-top:16px"></div>
 </nav>
 <main>
   <h1 id="viewTitle">Library</h1>
@@ -135,7 +136,7 @@
       <h3 style="margin-top:18px">MENU</h3>
       <div class="pills" data-opt="template"></div>
       <p class="muted" id="tplDesc"></p>
-      <p class="muted">Want something different? Design it in the <a href="#designer" style="color:var(--accent)">Menu Designer</a> and save it; it shows up here.</p>
+      <p class="muted">Want something different? Open it in the <a href="#designer" onclick="designFor({ item: current, season: current.kind === 'series' ? Number($('season').value) : null }); return false" style="color:var(--accent)">Menu Designer</a> with this title already loaded.</p>
       <div class="row" style="margin-top:12px">
         <button onclick="make(true)">Preview menus</button>
         <button class="primary" onclick="planFromItem()">Plan discs →</button>
@@ -169,7 +170,8 @@
         <div class="opts" style="margin-top:14px">
           <div><h3>DISC TYPE</h3><div class="pills" data-opt="disc_type" data-opts="dvd5:DVD-5 · 4.7 GB|dvd9:DVD-9 · 8.5 GB"></div></div>
           <div><h3>SUBTITLES</h3><div class="pills" data-opt="subtitles" data-opts="true:Include|false:None"></div></div>
-          <div><h3>MENU</h3><select id="pTemplate" class="tplSel2" style="width:100%"></select></div>
+          <div><h3>MENU</h3><select id="pTemplate" class="tplSel2" style="width:100%"></select>
+            <div class="row" style="margin-top:8px"><button class="small" onclick="designPlan()">Design this menu →</button><span class="good" id="pCustom"></span></div></div>
         </div>
       </div>
       <div class="opts" id="pDiscs" style="margin-top:18px; grid-template-columns:repeat(auto-fill, minmax(320px, 1fr))"></div>
@@ -183,11 +185,13 @@
       <div class="stage">
         <div class="card">
           <div class="row">
-            <label style="flex:2 1 240px">PREVIEW WITH<select id="dItem"><option value="">Pick a title from your library…</option></select></label>
+            <label style="flex:2 1 260px; position:relative">PREVIEW WITH<input id="dSearch" placeholder="Search for a movie or show…" autocomplete="off">
+              <div id="dResults" style="position:absolute; top:72px; left:0; right:0; z-index:10; background:#1B1F27; border:1px solid var(--line); border-radius:10px; display:none; max-height:340px; overflow:auto"></div></label>
             <label id="dSeasonWrap" style="flex:1 1 120px" hidden>SEASON<select id="dSeason"></select></label>
             <label style="flex:1 1 180px">START FROM<select id="dBase"></select></label>
           </div>
         </div>
+        <div class="card" id="dFor" hidden style="display:flex; flex-wrap:wrap; gap:10px; align-items:center; justify-content:space-between"></div>
         <div class="tabs" id="dPages"></div>
         <div class="tv"><img id="dImg" alt="Menu preview"></div>
         <p class="muted" id="dMsg">Pick a title above to preview your design with its artwork.</p>
@@ -339,7 +343,18 @@ async function stats() {
   const dr = d[0];
   c.push(dr ? `<span class="chip drive"><span class="dot ${dr.media.blank ? 'ok' : 'warn'}"></span>${dr.media.present ? (dr.media.blank ? 'Blank ' + esc(dr.media.kind) : 'Disc not blank') : 'No disc'}</span>` : `<span class="chip drive"><span class="dot warn"></span>No drive</span>`);
   $('stats').innerHTML = c.join('');
+  const card = (title, body) => `<div style="padding:12px; background:#151820; border:1px solid #232733; border-radius:10px; display:flex; flex-direction:column; gap:6px"><span style="font-size:11px; font-weight:700; letter-spacing:.06em; color:var(--muted)">${title}</span>${body}</div>`;
+  const dotline = (ok, text, warn) => `<span style="display:flex; align-items:center; gap:6px; font-size:12px; ${ok ? '' : 'color:var(--muted)'}"><span class="dot ${ok ? 'ok' : warn ? 'warn' : ''}"></span>${text}</span>`;
+  const driveBody = dr ? `<span style="font-size:13px; font-weight:600">${esc((dr.vendor + ' ' + dr.model).trim() || dr.device)}</span>` +
+      dotline(dr.media.blank, dr.media.present ? (dr.media.blank ? 'Blank ' + esc(dr.media.kind) + ' loaded' : 'Disc in drive is not blank') : 'No disc in drive', true)
+    : dotline(false, 'No drive found', true);
+  const kinds = ['plex', 'jellyfin', 'emby'];
+  const srvBody = kinds.map((k) => { const sv = servers.find((x) => x.kind === k); const name = k[0].toUpperCase() + k.slice(1);
+    return sv ? dotline(serverOk[sv.id] !== false, name + (serverOk[sv.id] === false ? ' · not reachable' : ''), true) : dotline(false, name + ' · not set up'); }).join('');
+  $('navStatus').innerHTML = card('DRIVE', driveBody) + card('SERVERS', srvBody);
 }
+const serverOk = {};
+async function checkServers() { for (const sv of servers) { try { await api(`/api/servers/${sv.id}/ping`); serverOk[sv.id] = true; } catch (e) { serverOk[sv.id] = false; } } }
 
 // ---------- library
 async function loadServers() {
@@ -348,6 +363,7 @@ async function loadServers() {
   $('serverPick').innerHTML = servers.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join('');
   $('serverPick').hidden = servers.length < 2;
   $('serverList').innerHTML = servers.map((s) => `<div class="line"><span><b>${esc(s.name)}</b> <span class="muted">${esc(s.url)}</span> <span id="ping-${s.id}" class="muted"></span></span><span class="row"><button class="small" onclick="pingServer('${s.id}')">Test</button><button class="small" onclick="removeServer('${s.id}')">Remove</button></span></div>`).join('') || '<p class="muted">None connected.</p>';
+  checkServers().then(stats);
   if (servers.length) { if (!servers.some((s) => s.id === serverId)) serverId = servers[0].id; $('serverPick').value = serverId; await loadLibs(); }
 }
 async function loadLibs() {
@@ -364,7 +380,6 @@ async function loadItems() {
   const q = $('search').value.trim();
   items = await api(`/api/servers/${serverId}/libraries/${libId}/items${q ? '?search=' + encodeURIComponent(q) : ''}`).catch(() => []);
   $('items').innerHTML = items.map((it, i) => `<button class="poster" onclick="openItem(${i})"><div class="img" style="background-image:url('${img(it.images.poster || it.images.thumb)}')"></div><span class="t">${esc(it.name)}</span><span class="m">${it.year || ''} ${it.kind === 'series' ? '· TV' : it.duration ? '· ' + Math.round(it.duration / 60) + ' min' : ''}</span></button>`).join('') || '<p class="muted">Nothing here.</p>';
-  $('dItem').innerHTML = '<option value="">Pick a title from your library…</option>' + items.map((it, i) => `<option value="${i}">${esc(it.name)}${it.year ? ' (' + it.year + ')' : ''}</option>`).join('');
 }
 const libKind = () => (libs.find((l) => l.id === libId) || {}).kind;
 async function openItem(i) {
@@ -490,6 +505,7 @@ function renderPlan() {
         <span class="row" style="gap:4px"><button class="small" onclick="move(${pos},-1)" aria-label="Move up" ${pos === 0 ? 'disabled' : ''}>↑</button><button class="small" onclick="move(${pos},1)" aria-label="Move down" ${pos === plan.order.length - 1 ? 'disabled' : ''}>↓</button>${plan.kind === 'mix' ? `<button class="small" onclick="removeEntry(${pos})" aria-label="Remove">✕</button>` : ''}</span></div>`; }).join('')}
     </div>`; }).join('');
   $('pBuild').textContent = `Build ${groups.length} disc${groups.length > 1 ? 's' : ''}`;
+  $('pCustom').textContent = plan.spec ? '✓ Using your custom design' : '';
 }
 function discOf(pos) { let at = 0; for (let d = 0; d < plan.sizes.length; d++) { if (pos < at + plan.sizes[d]) return [d, pos - at]; at += plan.sizes[d]; } return [plan.sizes.length - 1, 0]; }
 function move(pos, dir) {
@@ -510,7 +526,7 @@ async function buildPlan() {
   const groups = discGroups();
   const body = { kind: plan.kind, title: $('pTitle').value || plan.title, subtitle: plan.kind === 'mix' ? null : plan.subtitle, template: $('pTemplate').value,
     disc_type: opt.disc_type, subtitles: opt.subtitles === 'true',
-    menu: { standard: S.standard || 'ntsc', behaviour: { on_insert: S.on_insert || 'menu', after_title: S.after_title || 'menu' } },
+    menu: plan.spec ? clone(plan.spec) : { standard: S.standard || 'ntsc', behaviour: { on_insert: S.on_insert || 'menu', after_title: S.after_title || 'menu' } },
     discs: groups.map((g, d) => ({ label: plan.labels[d] ?? defaultLabel(g, d), entries: g.map((i) => ({ server_id: plan.entries[i].server_id, id: plan.entries[i].id })) })) };
   try { await api('/api/build', body); if (plan.kind === 'mix') { mix = []; saveMix(); } plan = null; location.hash = '#queue'; refresh(); }
   catch (e) { $('pMsg').textContent = e.message; }
@@ -544,7 +560,7 @@ function renderPanel() {
   const o = (i, d) => open.length ? open[i] : d;
   const lab = (k, def) => `<input data-dt="buttons.labels.${k}" value="${esc(get(dspec, 'buttons.labels.' + k) || '')}" placeholder="${def}">`;
   $('dPanel').innerHTML =
-    section('Background', o(0, true), field('SOURCE', pills('background.kind', P('art:Backdrop art|poster:Blurred poster|solid:Solid colour|motion:Motion clip'))) +
+    section('Background', o(0, true), field('SOURCE', pills('background.kind', P('art:Backdrop art|poster:Blurred poster|collage:Collage of every title|solid:Solid colour|motion:Motion clip'))) +
       field(`DIM · ${dspec.background.dim}%`, `<input type="range" min="0" max="90" step="5" data-dr="background.dim" value="${dspec.background.dim}" aria-label="Dim">`) +
       field(`BLUR · ${dspec.background.blur}`, `<input type="range" min="0" max="40" step="2" data-dr="background.blur" value="${dspec.background.blur}" aria-label="Blur">`) +
       field('SOLID COLOUR', pills('background.color', P('#14171C:|#0E0E10:|#1B1440:|#EFE6D4:|#1E3A2F:|#3A1E1E:'), true)) +
@@ -586,17 +602,50 @@ function renderPanel() {
   $('dPanel').querySelectorAll('[data-dt]').forEach((t) => t.oninput = () => { setp(dspec, t.dataset.dt, t.value || (t.dataset.dt.startsWith('buttons.labels') ? undefined : null)); if (t.dataset.dt.startsWith('buttons.labels') && !t.value) delete dspec.buttons.labels[t.dataset.dt.split('.').pop()]; redraw(); });
 }
 function startFrom(id) { const t = templates.find((x) => x.id === id) || templates[0]; dspec = clone(t.spec); renderPanel(); redraw(); }
+let dCtx = null;
+async function designFor(ctx) { dCtx = ctx; location.hash = '#designer'; route(); await setupDesignCtx(); loadDesignContent(); }
+async function setupDesignCtx() {
+  const it = dCtx && dCtx.item;
+  $('dSearch').value = dCtx ? (dCtx.entries ? (dCtx.title || 'Mix') : it.name) : '';
+  $('dSeasonWrap').hidden = !(it && it.kind === 'series');
+  if (it && it.kind === 'series') { $('dSeason').innerHTML = await seasonOptions(it.id); if (dCtx.season != null) $('dSeason').value = dCtx.season; }
+  $('dFor').hidden = !(dCtx && dCtx.fromPlan);
+  if (dCtx && dCtx.fromPlan) {
+    $('dFor').style.display = 'flex';
+    $('dFor').innerHTML = `<span>Designing the menu for <b>${esc(dCtx.title || it?.name || 'your discs')}</b></span><span class="row"><button class="small" onclick="location.hash='#planner'">Back to planner</button><button class="primary small" onclick="useDesign()">Use this design</button></span>`;
+  } else $('dFor').style.display = 'none';
+}
+function useDesign() { if (plan) { plan.spec = clone(dspec); } location.hash = '#planner'; }
+function designPlan() {
+  if (!plan) return;
+  if (plan.spec) dspec = clone(plan.spec); else startFrom($('pTemplate').value);
+  if (plan.kind === 'mix') designFor({ fromPlan: true, title: $('pTitle').value || 'Mix', entries: plan.order.map((i) => ({ server_id: plan.entries[i].server_id, id: plan.entries[i].id })) });
+  else designFor({ fromPlan: true, title: plan.title, item: current, season: plan.entries[0].season });
+}
 async function loadDesignContent() {
-  const i = $('dItem').value; if (i === '') return;
-  const it = items[Number(i)];
-  $('dSeasonWrap').hidden = it.kind !== 'series';
-  if (it.kind === 'series' && !$('dSeason').options.length) $('dSeason').innerHTML = await seasonOptions(it.id);
-  $('dMsg').textContent = 'Getting artwork…';
+  if (!dCtx) return;
+  $('dMsg').textContent = dCtx.entries ? 'Getting artwork for every title in the mix…' : 'Getting artwork…';
   try {
-    dcontent = await api('/api/design/content', { server_id: serverId, item_id: it.id, season: it.kind === 'series' ? Number($('dSeason').value || 1) : null });
+    const body = dCtx.entries ? { entries: dCtx.entries, title: dCtx.title } :
+      { server_id: serverId, item_id: dCtx.item.id, season: dCtx.item.kind === 'series' && $('dSeason').value !== '' ? Number($('dSeason').value) : (dCtx.season ?? null) };
+    dcontent = await api('/api/design/content', body);
+    if (dCtx.entries && dspec && !dCtx.collageSet) { dCtx.collageSet = true; if (!plan?.spec) { dspec.background.kind = 'collage'; renderPanel(); } }
     $('dMsg').textContent = ''; redraw();
   } catch (e) { $('dMsg').textContent = e.message; }
 }
+let dsTimer;
+async function designSearch() {
+  const q = $('dSearch').value.trim();
+  if (q.length < 2 || !serverId) { $('dResults').style.display = 'none'; return; }
+  const found = await api(`/api/servers/${serverId}/search?q=${encodeURIComponent(q)}`).catch(() => []);
+  window._dFound = found;
+  $('dResults').innerHTML = found.slice(0, 10).map((it, i) => `<button type="button" onclick="pickDesign(${i})" style="width:100%; height:auto; border:0; border-radius:0; display:flex; gap:10px; align-items:center; padding:8px 10px; text-align:left">
+    <span style="width:32px; height:48px; flex:none; border-radius:4px; background:#232833 center/cover url('${img(it.images.poster || it.images.thumb)}')"></span>
+    <span><b>${esc(it.name)}</b><br><span class="muted">${it.year || ''} ${it.kind === 'series' ? '· TV show' : '· Movie'}</span></span></button>`).join('') || '<p class="muted" style="padding:10px; margin:0">Nothing found.</p>';
+  $('dResults').style.display = 'block';
+}
+function pickDesign(i) { $('dResults').style.display = 'none'; designFor({ item: window._dFound[i], season: null }); }
+
 function redraw() { clearTimeout(dTimer); dTimer = setTimeout(drawNow, 250); }
 async function drawNow() {
   if (!dspec || !dcontent) return;
@@ -712,11 +761,14 @@ async function init() {
   $('srvKind').onchange = kindHelp; kindHelp();
   $('serverPick').onchange = () => { serverId = $('serverPick').value; loadLibs(); };
   $('search').oninput = () => { clearTimeout(searchTimer); searchTimer = setTimeout(loadItems, 400); };
-  $('dItem').onchange = () => { $('dSeason').innerHTML = ''; loadDesignContent(); };
-  $('dSeason').onchange = loadDesignContent;
+  $('dSearch').oninput = () => { clearTimeout(dsTimer); dsTimer = setTimeout(designSearch, 300); };
+  $('dSearch').onfocus = () => { if ($('dResults').innerHTML) $('dResults').style.display = 'block'; };
+  document.addEventListener('click', (e) => { if (!e.target.closest('#dResults') && e.target !== $('dSearch')) $('dResults').style.display = 'none'; });
+  $('dSeason').onchange = () => { if (dCtx) { dCtx.season = Number($('dSeason').value); loadDesignContent(); } };
   $('dBase').onchange = () => startFrom($('dBase').value);
   await loadTemplates();
   startFrom('classic'); saveMix();
+  $('pTemplate').onchange = () => { if (plan) { plan.spec = null; renderPlan(); } };
   $('pTitle').oninput = () => { plan.title = $('pTitle').value; if (plan.kind === 'mix') { plan.labels = []; renderPlan(); } };
   loadServers();
   stats(); setInterval(stats, 3000);

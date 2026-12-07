@@ -279,6 +279,9 @@ class MenuRenderer:
             src = _open(c.poster) or _open(c.backdrop)
         elif bg_opt.kind == BackgroundKind.IMAGE:
             src = _open(bg_opt.image)
+        elif bg_opt.kind == BackgroundKind.COLLAGE:
+            img = self._collage()
+            return img.filter(ImageFilter.GaussianBlur(self.px(bg_opt.blur))) if bg_opt.blur else img
         if src is not None:
             img = _cover(src, W, H)
             blur = bg_opt.blur if bg_opt.kind != BackgroundKind.POSTER else max(bg_opt.blur, 18)
@@ -290,6 +293,39 @@ class MenuRenderer:
         if blur:
             img = img.filter(ImageFilter.GaussianBlur(self.px(blur)))
         return img
+
+    def _collage(self) -> Image.Image:
+        """Tilted snapshots of every title (and chapter) scattered across the screen."""
+        import random
+
+        c, W, H = self.content, self.DW, self.H
+        paths = [t.thumb for t in c.titles if t.thumb]
+        for t in c.titles:
+            paths += [ch.thumb for ch in t.chapters if ch.thumb]
+        paths += [c.backdrop, c.poster]
+        pics = [im for im in (_open(p) for p in dict.fromkeys(p for p in paths if p)) if im is not None]
+        canvas = Image.new("RGB", (W, H), _rgb(self.spec.background.color)[:3]).convert("RGBA")
+        if not pics:
+            return canvas.convert("RGB")
+        rnd = random.Random(len(pics) * 7919 + len(c.title))
+        cols, rows = (5, 4) if W > H * 1.5 else (4, 4)
+        cw, ch = W / cols, H / rows
+        cells = [(x, y) for y in range(rows) for x in range(cols)]
+        rnd.shuffle(cells)
+        for n, (x, y) in enumerate(cells + cells[: len(cells) // 2]):
+            pic = pics[n % len(pics)]
+            w = round(cw * rnd.uniform(1.05, 1.45))
+            h = round(w * 9 / 16)
+            card = Image.new("RGBA", (w + self.px(10), h + self.px(10)), (245, 245, 240, 255))
+            card.paste(ImageOps.fit(pic.convert("RGB"), (w, h), Image.LANCZOS), (self.px(5), self.px(5)))
+            card = card.rotate(rnd.uniform(-9, 9), resample=Image.BICUBIC, expand=True)
+            cx = round((x + rnd.uniform(0.2, 0.8)) * cw - card.width / 2)
+            cy = round((y + rnd.uniform(0.2, 0.8)) * ch - card.height / 2)
+            shadow = Image.new("RGBA", card.size, (0, 0, 0, 0))
+            shadow.paste(Image.new("RGBA", card.size, (0, 0, 0, 110)), (0, 0), card.getchannel("A"))
+            canvas.alpha_composite(shadow.filter(ImageFilter.GaussianBlur(4)), (max(-card.width, cx + 4), max(-card.height, cy + 6)))
+            canvas.alpha_composite(card, (max(-card.width, cx), max(-card.height, cy)))
+        return canvas.convert("RGB")
 
     def _paper(self, img: Image.Image) -> Image.Image:
         noise = Image.effect_noise(img.size, 18).convert("L")

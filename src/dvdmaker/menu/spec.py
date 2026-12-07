@@ -71,6 +71,7 @@ class BackgroundKind(str, Enum):
     SOLID = "solid"    # a single colour
     IMAGE = "image"    # an uploaded picture
     MOTION = "motion"  # a looping clip from the video itself
+    COLLAGE = "collage"  # a scattered mosaic of every title's artwork (great for mix discs)
 
 
 class AudioKind(str, Enum):
