@@ -186,7 +186,7 @@ class MenuSpec(BaseModel):
     safe_area: bool = True  # keep everything inside the TV-safe area
 
     @classmethod
-    def from_template(cls, template: Template | str, **overrides) -> "MenuSpec":
+    def from_template(cls, template: Template | str, /, **overrides) -> "MenuSpec":
         """The template's preset look, with any sections the caller overrides."""
         from dvdmaker.menu.templates import preset
 
