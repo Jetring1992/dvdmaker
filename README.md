@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/icon.png" width="120" alt="DVD Maker logo"></p>
+
 # DVD Maker
 
 **The opposite of [ARM](https://github.com/automatic-ripping-machine/automatic-ripping-machine):** pick something in your Jellyfin, Plex or Emby library and get a DVD that plays in any DVD player, with a menu you designed.

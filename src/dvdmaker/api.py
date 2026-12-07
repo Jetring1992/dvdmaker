@@ -33,6 +33,23 @@ except OSError:
 app.mount("/files", StaticFiles(directory=str(config.OUTPUT_DIR), check_dir=False), name="files")
 
 
+FAVICON = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="#0F1115"/>'
+           '<circle cx="16" cy="16" r="11.5" fill="none" stroke="#F5A524" stroke-width="2.5"/><circle cx="16" cy="16" r="4" fill="#F5A524"/></svg>')
+
+
+@app.get("/favicon.svg", include_in_schema=False)
+def favicon_svg():
+    return Response(FAVICON, media_type="image/svg+xml", headers={"Cache-Control": "max-age=86400"})
+
+
+@app.get("/favicon.ico", include_in_schema=False)
+@app.get("/icon.png", include_in_schema=False)
+def icon_png():
+    from importlib.resources import files
+    return Response(files("dvdmaker").joinpath("icon.png").read_bytes(), media_type="image/png",
+                    headers={"Cache-Control": "max-age=86400"})
+
+
 @app.get("/", response_class=HTMLResponse, include_in_schema=False)
 def home():
     from importlib.resources import files

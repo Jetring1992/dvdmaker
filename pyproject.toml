@@ -32,4 +32,4 @@ testpaths = ["tests"]
 asyncio_mode = "auto"
 
 [tool.setuptools.package-data]
-dvdmaker = ["ui.html"]
+dvdmaker = ["ui.html", "icon.png"]
