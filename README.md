@@ -81,9 +81,11 @@ src/dvdmaker/
   api.py       HTTP API for the web UI
 ```
 
-## Credits
+## Contributors
 
-Created by [Jetring1992](https://github.com/Jetring1992).
+- **[Jetring1992](https://github.com/Jetring1992)**: creator and maintainer
+
+## Credits
 
 Bitrate budgeting, DVD-9 layer-break calculation and PGS subtitle conversion are adapted from [DVDCompress](https://github.com/hoveeman/DVDCompress) by Trent Hoverman (MIT). See `THIRD_PARTY_NOTICES.md`.
 
