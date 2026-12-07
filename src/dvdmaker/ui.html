@@ -173,7 +173,8 @@
         </div>
         <div class="opts" style="margin-top:14px">
           <div><h3>DISC TYPE</h3><div class="pills" data-opt="disc_type" data-opts="dvd5:DVD-5 · 4.7 GB|dvd9:DVD-9 · 8.5 GB"></div></div>
-          <div><h3>SUBTITLES</h3><div class="pills" data-opt="subtitles" data-opts="true:Include|false:None"></div></div>
+          <div><h3>AUDIO TO KEEP</h3><div id="pAudio" class="muted">—</div></div>
+          <div><h3>SUBTITLES TO KEEP</h3><div id="pSubs" class="muted">—</div></div>
           <div><h3>MENU</h3><select id="pTemplate" class="tplSel2" style="width:100%"></select>
             <div class="row" style="margin-top:8px"><button class="small" onclick="designPlan()">Design this menu →</button><span class="good" id="pCustom"></span></div></div>
         </div>
@@ -437,6 +438,20 @@ async function make(preview) {
   } catch (e) { $('makeMsg').textContent = e.message; }
 }
 
+// ---------- tracks
+const LANG = { eng: 'English', spa: 'Spanish', fre: 'French', ger: 'German', ita: 'Italian', jpn: 'Japanese', por: 'Portuguese', chi: 'Chinese', kor: 'Korean', rus: 'Russian', und: 'Unknown language' };
+const langName = (c) => LANG[c] || (c || '').toUpperCase();
+function initTracks(t) {
+  const pref = (S.audio_langs && S.audio_langs[0]) || 'eng', spref = (S.subtitle_langs && S.subtitle_langs[0]) || 'eng';
+  plan.audio = (t.audio || []).map((a) => ({ ...a, on: false }));
+  const pick = plan.audio.find((a) => a.lang === pref) || plan.audio[0]; if (pick) pick.on = true;
+  plan.subs = (t.subs || []).map((x) => ({ ...x, on: x.lang === spref }));
+}
+function renderTracks() {
+  const box = (list, key) => list.length ? list.map((x, i) => `<label class="check"><input type="checkbox" ${x.on ? 'checked' : ''} onchange="plan.${key}[${i}].on=this.checked">${esc(langName(x.lang))}${x.channels >= 6 ? ' <span class="muted">· 5.1</span>' : ''}</label>`).join('') : '<p class="muted" style="margin:0">None found</p>';
+  $('pAudio').innerHTML = box(plan.audio || [], 'audio'); $('pSubs').innerHTML = box(plan.subs || [], 'subs');
+}
+
 // ---------- planner
 let plan = null, mix = [];
 try { mix = JSON.parse(localStorage.getItem('mix') || '[]'); } catch (e) {}
@@ -464,6 +479,7 @@ async function planFromItem() {
   try {
     const r = await api('/api/plan/item', { server_id: serverId, item_id: current.id, season: current.kind === 'series' ? Number($('season').value) : null, disc_type: opt.disc_type, priority: opt.priority });
     plan = { kind: r.kind, title: r.title, subtitle: r.subtitle, entries: r.entries, order: r.entries.map((_, i) => i), sizes: r.discs.map((d) => d.length), labels: [] };
+    initTracks(r);
     $('makeMsg').textContent = ''; $('pTemplate').value = opt.template; location.hash = '#planner';
   } catch (e) { $('makeMsg').textContent = e.message; }
 }
@@ -471,7 +487,8 @@ function openMix() {
   if (!mix.length) { alert('The mix is empty. Add episodes from a show’s page.'); return; }
   plan = { kind: 'mix', title: 'Mix', subtitle: null, entries: mix.slice(), order: mix.map((_, i) => i), sizes: [], labels: [] };
   plan.sizes = split(plan.order.map((i) => plan.entries[i].duration || 2700), Math.max(1, Math.ceil(totalMin(plan) / 200)));
-  location.hash = '#planner'; renderPlan();
+  initTracks({}); location.hash = '#planner'; renderPlan();
+  api('/api/tracks', { entries: mix.map((e) => ({ server_id: e.server_id, id: e.id })) }).then((t) => { initTracks(t); renderTracks(); }).catch(() => {});
 }
 function totalMin(p) { return p.entries.reduce((a, e) => a + (e.duration || 2700) / 60, 0); }
 function split(durs, k) {  // contiguous groups, as even as possible by runtime
@@ -510,6 +527,7 @@ function renderPlan() {
     </div>`; }).join('');
   $('pBuild').textContent = `Build ${groups.length} disc${groups.length > 1 ? 's' : ''}`;
   $('pCustom').textContent = plan.spec ? '✓ Using your custom design' : '';
+  renderTracks();
 }
 function discOf(pos) { let at = 0; for (let d = 0; d < plan.sizes.length; d++) { if (pos < at + plan.sizes[d]) return [d, pos - at]; at += plan.sizes[d]; } return [plan.sizes.length - 1, 0]; }
 function move(pos, dir) {
@@ -529,7 +547,9 @@ function balance() { setDiscCount(0); }
 async function buildPlan() {
   const groups = discGroups();
   const body = { kind: plan.kind, title: $('pTitle').value || plan.title, subtitle: plan.kind === 'mix' ? null : plan.subtitle, template: $('pTemplate').value,
-    disc_type: opt.disc_type, subtitles: opt.subtitles === 'true',
+    disc_type: opt.disc_type, subtitles: true,
+    audio_langs: (plan.audio || []).filter((a) => a.on).map((a) => a.lang),
+    subtitle_langs: (plan.subs || []).filter((x) => x.on).map((x) => x.lang),
     menu: plan.spec ? clone(plan.spec) : { standard: S.standard || 'ntsc', behaviour: { on_insert: S.on_insert || 'menu', after_title: S.after_title || 'menu' } },
     discs: groups.map((g, d) => ({ label: plan.labels[d] ?? defaultLabel(g, d), entries: g.map((i) => ({ server_id: plan.entries[i].server_id, id: plan.entries[i].id })) })) };
   try { await api('/api/build', body); if (plan.kind === 'mix') { mix = []; saveMix(); } plan = null; location.hash = '#queue'; refresh(); }

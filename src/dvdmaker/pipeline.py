@@ -73,6 +73,8 @@ def build_disc(content: DiscContent, spec: MenuSpec, workdir: str | Path, iso_pa
     from dvdmaker.authoring.subtitles import add_subtitles, usable
     sub_tracks = sorted(usable(infos[0].subtitles), key=lambda x: (_rank(x.lang, subtitle_langs), x.forced, x.index)) \
         if infos and max_subtitles else []
+    if subtitle_langs:  # only the languages asked for, not a fallback to something else
+        sub_tracks = [x for x in sub_tracks if _rank(x.lang, subtitle_langs) < len(subtitle_langs)]
     sub_tracks = sub_tracks[:max_subtitles]
     content.subtitle_tracks = [Track(lang=s.lang, label=_lang_label(s.lang) + (" (forced)" if s.forced else ""))
                                for s in sub_tracks]

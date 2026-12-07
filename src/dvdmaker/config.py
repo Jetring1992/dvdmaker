@@ -37,10 +37,10 @@ class Settings(BaseModel):
     booktype_dvdrom: bool = True
     # encoding
     encoder: str = "auto"  # auto | qsv | nvidia | cpu
-    max_audio: int = 2
+    max_audio: int = 1
     audio_langs: List[str] = Field(default_factory=lambda: ["eng"])
     subtitle_langs: List[str] = Field(default_factory=lambda: ["eng"])
-    max_subtitles: int = 2
+    max_subtitles: int = 1
     # disc defaults
     standard: str = "ntsc"
     disc_type: str = "dvd5"

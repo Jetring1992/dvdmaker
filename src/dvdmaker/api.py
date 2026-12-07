@@ -749,8 +749,45 @@ async def plan_item(req: PlanSeason):
                     "duration": it.duration, "thumb": it.images.get("poster")}]
         title, subtitle = it.name, str(it.year) if it.year else None
     p = plan([e["duration"] or 2700 for e in entries], req.disc_type, req.priority)
-    return {"title": title, "subtitle": subtitle, "kind": "season" if it.kind == "series" else "movie",
+    tracks = await _tracks(server, [e["id"] for e in entries[:1]])
+    return {**tracks, "title": title, "subtitle": subtitle, "kind": "season" if it.kind == "series" else "movie",
             "entries": entries, "discs": [d.titles for d in p.discs]}
+
+
+def _norm_lang(code: str) -> str:
+    code = (code or "und").lower()
+    return {"en": "eng", "es": "spa", "fr": "fre", "fra": "fre", "de": "ger", "deu": "ger", "it": "ita", "ja": "jpn",
+            "pt": "por", "zh": "chi", "zho": "chi", "ko": "kor", "ru": "rus"}.get(code, code)
+
+
+async def _tracks(server, ids: List[str]) -> dict:
+    """The audio and subtitle languages found in these titles (one entry per language)."""
+    audio, subs = {}, {}
+    for iid in ids:
+        it = await server.item(iid)
+        for a in it.audio:
+            audio.setdefault(_norm_lang(a.lang), {"lang": _norm_lang(a.lang), "channels": a.channels})
+        for t in it.subtitles:
+            subs.setdefault(_norm_lang(t.lang), {"lang": _norm_lang(t.lang)})
+    return {"audio": list(audio.values()), "subs": list(subs.values())}
+
+
+class TrackRequest(BaseModel):
+    entries: List[dict]
+
+
+@app.post("/api/tracks")
+async def tracks(req: TrackRequest):
+    s = config.load()
+    out = {"audio": {}, "subs": {}}
+    for sv in s.servers:
+        ids = [e["id"] for e in req.entries if (e.get("server_id") or s.servers[0].id) == sv.id][:24]
+        if ids:
+            t = await _tracks(_client(sv), ids)
+            for k in ("audio", "subs"):
+                for x in t[k]:
+                    out[k].setdefault(x["lang"], x)
+    return {k: list(v.values()) for k, v in out.items()}
 
 
 class BuildDisc(BaseModel):
@@ -767,6 +804,8 @@ class BuildRequest(BaseModel):
     menu: dict = {}
     disc_type: DiscType = DiscType.DVD5
     subtitles: bool = True
+    audio_langs: Optional[List[str]] = None     # the languages ticked in the planner
+    subtitle_langs: Optional[List[str]] = None  # empty list = no subtitles
 
 
 import queue as _queue
@@ -815,10 +854,13 @@ def _run_build(job: Job, req: BuildRequest, n: int):
                 job.state = "encoding" if stage.startswith("Encoding") else "authoring"
 
             iso = config.OUTPUT_DIR / f"{name}.iso"
+            a_langs = req.audio_langs if req.audio_langs else s.audio_langs
+            s_langs = req.subtitle_langs if req.subtitle_langs is not None else s.subtitle_langs
             build_disc(c, spec, config.WORK_DIR / name, iso, req.disc_type, progress=progress, label=disc.label or None,
-                       encoder=None if s.encoder == "auto" else Encoder(s.encoder), max_audio_tracks=s.max_audio,
-                       audio_langs=s.audio_langs, max_subtitles=s.max_subtitles if req.subtitles else 0,
-                       subtitle_langs=s.subtitle_langs)
+                       encoder=None if s.encoder == "auto" else Encoder(s.encoder),
+                       max_audio_tracks=len(req.audio_langs) if req.audio_langs else s.max_audio, audio_langs=a_langs,
+                       max_subtitles=(len(s_langs) if req.subtitle_langs is not None else s.max_subtitles) if req.subtitles else 0,
+                       subtitle_langs=s_langs)
             job.iso = str(iso)
             job.discs = [{"name": disc.label or f"Disc {n}", "iso": str(iso), "titles": len(c.titles)}]
             job.state, job.stage, job.progress = "done", "Ready", 1.0
