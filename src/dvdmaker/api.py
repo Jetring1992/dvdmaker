@@ -276,7 +276,12 @@ async def add_server(req: ServerAdd):
 
 
 class MakeRequest(BaseModel):
-    title: str
+    title: str = ""
+    server_id: Optional[str] = None
+    item_id: Optional[str] = None  # pick straight from the library instead of searching by title
+    label: Optional[str] = None
+    subtitles: bool = True
+    menu: dict = {}  # MenuSpec overrides, e.g. {"buttons": {"highlight_color": "#FF5CA8"}}
     season: Optional[int] = None
     year: Optional[int] = None
     template: str = "classic"
@@ -298,12 +303,17 @@ def _run_make(job: Job, req: MakeRequest):
     try:
         s = config.load()
         if not s.servers:
-            raise RuntimeError("Add your Plex server first.")
-        server = _client(s.servers[0])
+            raise RuntimeError("Connect a media server under Settings first.")
+        srv = next((x for x in s.servers if x.id == req.server_id), s.servers[0])
+        server = _client(srv)
         job.state, job.stage = "menus", "Finding it on your media server"
 
         async def gather():
-            found = await server.find(req.title, req.year)
+            if req.item_id:
+                it = await server.item(req.item_id)
+                found = [it]
+            else:
+                found = await server.find(req.title, req.year)
             want = "series" if req.season is not None else None
             found = [f for f in found if (f.kind == want if want else f.kind in ("movie", "video", "series"))]
             if not found:
@@ -320,7 +330,7 @@ def _run_make(job: Job, req: MakeRequest):
             return [await movie_content(server, it.id, folder, s.path_mappings)]
 
         contents = asyncio.run(gather())
-        spec = MenuSpec.from_template(req.template)
+        spec = MenuSpec.from_template(req.template, **req.menu)
         job.discs = []
         for c in contents:
             name = _slug(f"{c.title} {c.subtitle or c.year or ''} d{c.disc_index}")
@@ -341,7 +351,11 @@ def _run_make(job: Job, req: MakeRequest):
                 job.state = "encoding" if stage.startswith("Encoding") else "authoring"
 
             iso = config.OUTPUT_DIR / f"{name}.iso"
-            build_disc(c, spec, config.WORK_DIR / name, iso, req.disc_type, progress=progress)
+            label = (req.label or "").strip() or None
+            if label and len(contents) > 1:
+                label = f"{label} {c.disc_index}"
+            build_disc(c, spec, config.WORK_DIR / name, iso, req.disc_type, progress=progress, label=label,
+                       max_subtitles=2 if req.subtitles else 0)
             job.discs.append({"name": f"Disc {c.disc_index} of {c.disc_count}", "iso": str(iso), "titles": len(c.titles)})
             job.iso = str(iso)
         job.state, job.stage, job.progress = "done", "Ready", 1.0
@@ -352,7 +366,7 @@ def _run_make(job: Job, req: MakeRequest):
 @app.post("/api/make", response_model=Job)
 def make(req: MakeRequest):
     job = Job(id=uuid.uuid4().hex[:10], created=time.time(),
-              title=req.title + (f" · Season {req.season}" if req.season is not None else "") +
+              title=(req.label or req.title or "Disc") + (f" · Season {req.season}" if req.season is not None else "") +
               (" · menu preview" if req.preview else ""))
     with _lock:
         _jobs[job.id] = job
@@ -377,3 +391,67 @@ def burn_iso(req: BurnISO):
 @app.get("/api/isos")
 def isos():
     return [{"name": p.name, "gb": round(p.stat().st_size / 1e9, 2)} for p in sorted(config.OUTPUT_DIR.glob("*.iso"))]
+
+
+# ---------------------------------------------------------------- library helpers for the UI
+
+
+@app.get("/api/servers")
+def list_servers():
+    return [{"id": x.id, "kind": x.kind, "name": x.name, "url": x.url} for x in config.load().servers]
+
+
+@app.delete("/api/servers/{server_id}")
+def remove_server(server_id: str):
+    s = config.load()
+    s.servers = [x for x in s.servers if x.id != server_id]
+    config.save(s)
+    return {"ok": True}
+
+
+@app.get("/api/img")
+async def image(u: str):
+    """Fetch artwork from a connected server, so the browser never needs its token."""
+    if not any(u.startswith(x.url) for x in config.load().servers):
+        raise HTTPException(400, "not a connected server")
+    import httpx
+
+    async with httpx.AsyncClient(timeout=30) as c:
+        r = await c.get(u)
+    if r.status_code != 200:
+        raise HTTPException(r.status_code, "image not available")
+    return Response(r.content, media_type=r.headers.get("content-type", "image/jpeg"),
+                    headers={"Cache-Control": "max-age=86400"})
+
+
+_cpu_prev = [0, 0]
+
+
+@app.get("/api/stats")
+def stats():
+    """CPU, RAM and GPU use for the status bar."""
+    out = {"cpu": None, "ram_used_gb": None, "ram_total_gb": None, "gpu": None}
+    try:
+        vals = [int(v) for v in open("/proc/stat").readline().split()[1:]]
+        idle, total = vals[3] + vals[4], sum(vals)
+        d_idle, d_total = idle - _cpu_prev[0], total - _cpu_prev[1]
+        _cpu_prev[:] = [idle, total]
+        out["cpu"] = round(100 * (1 - d_idle / d_total), 1) if d_total > 0 else 0.0
+        mem = {l.split(":")[0]: int(l.split()[1]) for l in open("/proc/meminfo")}
+        out["ram_total_gb"] = round(mem["MemTotal"] / 1048576, 1)
+        out["ram_used_gb"] = round((mem["MemTotal"] - mem["MemAvailable"]) / 1048576, 1)
+    except (OSError, KeyError, ValueError):
+        pass
+    import shutil
+    import subprocess
+
+    if shutil.which("nvidia-smi"):
+        try:
+            r = subprocess.run(["nvidia-smi", "--query-gpu=utilization.gpu,memory.used,memory.total,temperature.gpu",
+                                "--format=csv,noheader,nounits"], capture_output=True, text=True, timeout=5)
+            u, mu, mt, t = [x.strip() for x in r.stdout.splitlines()[0].split(",")]
+            out["gpu"] = {"util": float(u), "mem_used_gb": round(float(mu) / 1024, 1),
+                          "mem_total_gb": round(float(mt) / 1024, 1), "temp": float(t)}
+        except Exception:
+            pass
+    return out

@@ -13,163 +13,300 @@
   nav .brand { display:flex; align-items:center; gap:10px; padding:0 8px 18px; font-size:19px; font-weight:700; }
   nav a { display:flex; align-items:center; gap:12px; height:44px; padding:0 12px; border-radius:9px; color:#A9AEB7; text-decoration:none; font-weight:600; }
   nav a.on { background:#1E222C; color:#fff; } nav a:hover { color:#fff; }
-  nav .badge { margin-left:auto; min-width:20px; height:20px; padding:0 6px; border-radius:10px; background:var(--accent); color:#1A1206; font-size:11px; font-weight:700; display:none; align-items:center; justify-content:center; }
-  main { flex:999 1 560px; min-width:0; max-width: 1100px; padding: 24px 28px 60px; display:flex; flex-direction:column; gap:18px; }
-  [data-view] { display:none; } [data-view].show { display:block; }
-  header { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; }
-  h1 { margin:0; font-size:28px; } h2 { margin:0 0 12px; font-size:18px; }
+  .badge { margin-left:auto; min-width:20px; height:20px; padding:0 6px; border-radius:10px; background:var(--accent); color:#1A1206; font-size:11px; font-weight:700; display:none; align-items:center; justify-content:center; }
+  main { flex:999 1 560px; min-width:0; padding:20px 28px 60px; display:flex; flex-direction:column; gap:18px; }
+  .stats { display:flex; flex-wrap:wrap; gap:8px; }
+  .chip { display:inline-flex; align-items:center; gap:6px; padding:6px 11px; border-radius:20px; background:var(--card); border:1px solid var(--line); font-size:13px; font-variant-numeric:tabular-nums; }
+  .dot { width:8px; height:8px; border-radius:4px; background:var(--muted); } .dot.ok { background:var(--ok); } .dot.warn { background:var(--accent); }
+  h1 { margin:0; font-size:28px; } h2 { margin:0 0 12px; font-size:18px; } h3 { margin:0 0 8px; font-size:13px; color:var(--muted); letter-spacing:.05em; }
   .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:18px; }
   .row { display:flex; flex-wrap:wrap; gap:12px; align-items:flex-end; }
   label { display:flex; flex-direction:column; gap:6px; font-size:12px; font-weight:600; color:var(--muted); letter-spacing:.04em; }
   input, select { height:42px; padding:0 12px; background:var(--bg); color:var(--text); border:1px solid #2F3440; border-radius:9px; font:inherit; min-width:0; }
+  input[type=range] { height:auto; padding:0; accent-color:var(--accent); width:100%; }
   button { height:42px; padding:0 18px; border-radius:9px; border:1px solid #3A4150; background:transparent; color:var(--text); font:inherit; font-weight:600; cursor:pointer; }
   button.primary { background:var(--accent); border-color:var(--accent); color:#1A1206; }
-  button:disabled { opacity:.5; cursor:default; }
-  .chip { display:inline-flex; align-items:center; gap:6px; padding:6px 10px; border-radius:20px; background:var(--card); border:1px solid var(--line); font-size:13px; }
-  .dot { width:8px; height:8px; border-radius:4px; background:var(--muted); } .dot.ok { background:var(--ok); } .dot.warn { background:var(--accent); }
+  .pills { display:flex; flex-wrap:wrap; gap:6px; } .pills button { height:36px; padding:0 12px; font-size:13px; background:var(--bg); border-color:#2A2F3A; color:#A9AEB7; }
+  .pills button.on { border-color:var(--accent); color:#fff; background:#2A2F3A; }
+  .swatch { width:20px; height:20px; border-radius:10px; display:inline-block; border:1px solid #3A4150; vertical-align:middle; }
+  .tabs { display:flex; flex-wrap:wrap; gap:6px; }
+  .tabs button { border:0; border-radius:0; border-bottom:2px solid transparent; color:var(--muted); }
+  .tabs button.on { border-bottom-color:var(--accent); color:#fff; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(140px, 1fr)); gap:16px; }
+  .poster { background:transparent; border:0; padding:0; height:auto; text-align:left; color:inherit; display:flex; flex-direction:column; gap:6px; }
+  .poster .img { width:100%; aspect-ratio:2/3; border-radius:9px; background:#232833 center/cover no-repeat; border:2px solid transparent; }
+  .poster:hover .img { border-color:var(--accent); }
+  .poster .t { font-size:13px; font-weight:600; } .poster .m { font-size:12px; color:var(--muted); }
+  .detail { display:flex; flex-wrap:wrap; gap:20px; }
+  .detail .art { flex:0 0 160px; aspect-ratio:2/3; border-radius:10px; background:#232833 center/cover; }
+  .detail .info { flex:1 1 320px; min-width:0; display:flex; flex-direction:column; gap:12px; }
+  .opts { display:grid; grid-template-columns:repeat(auto-fill, minmax(260px, 1fr)); gap:18px; }
+  .muted { color:var(--muted); font-size:13px; } .err { color:var(--bad); white-space:pre-wrap; font-size:13px; }
   .job { border-top:1px solid var(--line); padding:14px 0; display:flex; flex-direction:column; gap:8px; } .job:first-child { border-top:0; padding-top:0; }
   .bar { height:8px; background:var(--bg); border-radius:4px; overflow:hidden; } .bar > div { height:100%; background:var(--accent); }
-  .muted { color:var(--muted); font-size:13px; } .err { color:var(--bad); white-space:pre-wrap; font-size:13px; }
-  .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(260px, 1fr)); gap:10px; }
-  .grid img { width:100%; border-radius:6px; display:block; }
-  .iso { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; padding:10px 0; border-top:1px solid var(--line); }
-  .iso:first-child { border-top:0; }
+  .shots { display:grid; grid-template-columns:repeat(auto-fill, minmax(260px, 1fr)); gap:10px; } .shots img { width:100%; border-radius:6px; display:block; }
+  .line { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; padding:10px 0; border-top:1px solid var(--line); } .line:first-child { border-top:0; }
+  [data-view] { display:none; } [data-view].show { display:block; }
 </style>
 </head>
 <body>
 <div class="app">
 <nav aria-label="Main">
   <div class="brand"><svg width="28" height="28" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="14" fill="none" stroke="#F5A524" stroke-width="2.5"/><circle cx="16" cy="16" r="4" fill="#F5A524"/></svg>DVD Maker</div>
-  <a href="#make" data-nav="make">Make a disc</a>
-  <a href="#jobs" data-nav="jobs">Burn queue <span class="badge" id="jobBadge"></span></a>
-  <a href="#isos" data-nav="isos">Disc images</a>
+  <a href="#library" data-nav="library">Library</a>
+  <a href="#queue" data-nav="queue">Burn queue <span class="badge" id="jobBadge"></span></a>
   <a href="#settings" data-nav="settings">Settings</a>
 </nav>
 <main>
-  <header>
-    <h1 id="viewTitle">Make a disc</h1>
-    <div class="row" id="status"></div>
-  </header>
+  <div class="row" style="justify-content:space-between; align-items:center">
+    <h1 id="viewTitle">Library</h1>
+    <div class="stats" id="stats"></div>
+  </div>
 
-  <section class="card" id="serverCard" data-view="settings">
-    <h2>Plex server</h2>
-    <p id="srvNow" class="muted"></p>
-    <p class="muted">Find your token in Plex Web: open any movie → ⋯ → Get Info → View XML. It's the <b>X-Plex-Token</b> at the end of the address.</p>
-    <div class="row">
-      <label style="flex:1 1 260px">SERVER ADDRESS<input id="srvUrl" placeholder="http://192.168.25.6:32400"></label>
-      <label style="flex:1 1 260px">PLEX TOKEN<input id="srvToken" placeholder="xxxxxxxxxxxxxxxxxxxx"></label>
-      <button class="primary" onclick="addServer()">Connect</button>
+  <section data-view="library">
+    <div class="card" id="noServer" hidden>No media server yet. <a href="#settings" style="color:var(--accent)">Connect Plex, Jellyfin or Emby</a>.</div>
+    <div class="card" id="libCard">
+      <div class="row" style="justify-content:space-between; margin-bottom:14px">
+        <div class="tabs" id="libTabs"></div>
+        <div class="row">
+          <select id="serverPick" aria-label="Media server"></select>
+          <input id="search" placeholder="Search" aria-label="Search" style="width:220px">
+        </div>
+      </div>
+      <div class="grid" id="items"><p class="muted">Loading…</p></div>
     </div>
-    <p class="err" id="srvErr"></p>
   </section>
 
-  <section class="card" data-view="make">
-    <p class="muted" id="needServer" hidden>First connect your Plex server under <a href="#settings" style="color:var(--accent)">Settings</a>.</p>
-    <div class="row">
-      <label style="flex:3 1 240px">MOVIE OR SHOW<input id="title" placeholder="e.g. Night of the Living Dead"></label>
-      <label style="flex:1 1 90px">SEASON (TV)<input id="season" type="number" min="0" placeholder="—"></label>
-      <label style="flex:1 1 90px">YEAR<input id="year" type="number" placeholder="optional"></label>
+  <section data-view="disc">
+    <div class="card">
+      <div class="detail">
+        <div class="art" id="dArt"></div>
+        <div class="info">
+          <div><a href="#library" style="color:var(--accent); font-size:13px; text-decoration:none">← Library</a></div>
+          <h2 id="dTitle" style="font-size:24px; margin:0"></h2>
+          <p class="muted" id="dMeta" style="margin:0"></p>
+          <p id="dOverview" style="margin:0; color:#C9CDD4"></p>
+          <div class="row">
+            <label id="seasonWrap" style="flex:1 1 160px" hidden>SEASON<select id="season"></select></label>
+            <label style="flex:2 1 220px">DISC LABEL<input id="label" maxlength="32" placeholder="shown when the disc is in a computer"></label>
+          </div>
+        </div>
+      </div>
     </div>
-    <div class="row" style="margin-top:12px">
-      <label style="flex:1 1 160px">MENU<select id="template"></select></label>
-      <label style="flex:1 1 160px">DISC<select id="disc"><option value="dvd5">DVD-5 · 4.7 GB</option><option value="dvd9">DVD-9 · 8.5 GB</option></select></label>
-      <label style="flex:1 1 160px">TV SEASONS<select id="priority"><option value="best">Best picture</option><option value="balanced" selected>Balanced</option><option value="fewer">Fewer discs</option></select></label>
-      <button onclick="make(true)">Preview menus</button>
-      <button class="primary" onclick="make(false)">Build disc</button>
+    <div class="card" style="margin-top:18px">
+      <h2>Disc</h2>
+      <div class="opts">
+        <div><h3>DISC TYPE</h3><div class="pills" data-opt="disc_type" data-opts="dvd5:DVD-5 · 4.7 GB|dvd9:DVD-9 · 8.5 GB"></div></div>
+        <div><h3>TV SEASONS</h3><div class="pills" data-opt="priority" data-opts="best:Best picture|balanced:Balanced|fewer:Fewer discs"></div></div>
+        <div><h3>TV STANDARD</h3><div class="pills" data-opt="m.standard" data-opts="ntsc:NTSC (US)|pal:PAL"></div></div>
+        <div><h3>SUBTITLES</h3><div class="pills" data-opt="subtitles" data-opts="true:Include (up to 2)|false:None"></div></div>
+      </div>
     </div>
-    <p class="muted" id="tplDesc"></p>
+    <div class="card" style="margin-top:18px">
+      <h2>Menu</h2>
+      <h3>TEMPLATE</h3>
+      <div class="pills" data-opt="template" style="margin-bottom:6px"></div>
+      <p class="muted" id="tplDesc" style="margin:0 0 16px"></p>
+      <div class="opts">
+        <div><h3>BACKGROUND</h3><div class="pills" data-opt="m.background.kind" data-opts=":Template default|art:Backdrop art|poster:Blurred poster|solid:Solid colour|motion:Motion clip"></div></div>
+        <div><h3>DIM BACKGROUND <span id="dimVal"></span></h3><input type="range" min="0" max="90" step="5" id="dim" aria-label="Dim background"></div>
+        <div><h3>TITLE</h3><div class="pills" data-opt="m.text.position" data-opts=":Template default|top_left:Top left|top_center:Top centre|center:Centre|bottom_left:Bottom left"></div></div>
+        <div><h3>TITLE FONT</h3><div class="pills" data-opt="m.text.font" data-opts=":Template default|Oswald:Oswald|Bebas Neue:Bebas Neue|Playfair Display:Playfair|Cinzel:Cinzel|Caveat:Caveat|Fredoka:Fredoka|Press Start 2P:Pixel|Inter:Inter"></div></div>
+        <div><h3>BUTTON HIGHLIGHT</h3><div class="pills" data-opt="m.buttons.style" data-opts=":Template default|text:Colour change|underline:Underline|pill:Pill|box:Box|arrow:Arrow"></div></div>
+        <div><h3>HIGHLIGHT COLOUR</h3><div class="pills" data-opt="m.buttons.highlight_color" data-opts=":Default|#F5A524:#F5A524|#FFFFFF:#FFFFFF|#7CC4FF:#7CC4FF|#FF5CA8:#FF5CA8|#FFD23F:#FFD23F|#4CC46A:#4CC46A"></div></div>
+        <div><h3>MUSIC</h3><div class="pills" data-opt="m.audio.kind" data-opts=":Template default|theme:Theme song|clip:Clip sound|none:Silent"></div></div>
+        <div><h3>WHEN THE DISC GOES IN</h3><div class="pills" data-opt="m.behaviour.on_insert" data-opts="menu:Show menu|play:Play|play_all:Play everything"></div></div>
+        <div><h3>WHEN AN EPISODE ENDS</h3><div class="pills" data-opt="m.behaviour.after_title" data-opts="menu:Back to menu|next:Next episode"></div></div>
+        <div><h3>SCENE SELECTION</h3><div class="pills" data-opt="m.pages.scenes" data-opts="true:On|false:Off"></div></div>
+      </div>
+      <div class="row" style="margin-top:20px">
+        <button onclick="make(true)">Preview menus</button>
+        <button class="primary" onclick="make(false)">Build disc</button>
+        <span class="muted" id="makeMsg"></span>
+      </div>
+      <div id="previewOut" style="margin-top:16px"></div>
+    </div>
   </section>
 
-  <section class="card" data-view="make jobs">
-    <h2>Jobs</h2>
-    <div id="jobs"><p class="muted">Nothing yet.</p></div>
+  <section data-view="queue">
+    <div class="card"><h2>Jobs</h2><div id="jobs"><p class="muted">Nothing yet.</p></div></div>
+    <div class="card" style="margin-top:18px">
+      <h2>Disc images</h2>
+      <p class="muted">Put a blank disc in the drive, then press Burn. Every disc is read back and checked, then ejected.</p>
+      <div id="isos"></div>
+    </div>
   </section>
 
-  <section class="card" data-view="isos">
-    <p class="muted">Put a blank DVD-R in the drive, then press Burn. Every disc is read back and checked, then ejected.</p>
-    <div id="isos"></div>
-  </section>
-  <section class="card" data-view="settings">
-    <h2>Hardware</h2>
-    <div id="hwNotes" class="muted"></div>
+  <section data-view="settings">
+    <div class="card">
+      <h2>Media servers</h2>
+      <div id="serverList"></div>
+      <div class="row" style="margin-top:14px">
+        <label style="flex:0 1 150px">TYPE<select id="srvKind"><option value="plex">Plex</option><option value="jellyfin">Jellyfin</option><option value="emby">Emby</option></select></label>
+        <label style="flex:1 1 240px">SERVER ADDRESS<input id="srvUrl"></label>
+        <label style="flex:1 1 240px"><span id="tokLabel">PLEX TOKEN</span><input id="srvToken"></label>
+        <button class="primary" onclick="addServer()">Connect</button>
+      </div>
+      <p class="muted" id="tokHelp"></p>
+      <p class="err" id="srvErr"></p>
+    </div>
+    <div class="card" style="margin-top:18px"><h2>Hardware</h2><div id="hwNotes" class="muted"></div></div>
   </section>
 </main>
 </div>
 <script>
 const $ = (id) => document.getElementById(id);
-const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-async function api(path, body) {
-  const r = await fetch(path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {});
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+async function api(path, body, method) {
+  const r = await fetch(path, body || method ? { method: method || 'POST', headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined } : {});
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(data.detail || r.statusText);
   return data;
 }
-let templates = [];
-async function init() {
-  templates = await api('/api/menu/templates');
-  $('template').innerHTML = templates.map((t) => `<option value="${t.id}">${t.id.replace('_', ' ').replace(/\b\w/g, (c) => c.toUpperCase())}</option>`).join('');
-  $('template').onchange = () => { $('tplDesc').textContent = templates.find((t) => t.id === $('template').value).description; };
-  $('template').onchange();
-  const settings = await api('/api/settings');
-  serverInfo(settings);
-  status(settings);
-  window.onhashchange = route; route();
-  refresh(); setInterval(refresh, 2000);
-}
-const TITLES = { make: 'Make a disc', jobs: 'Burn queue', isos: 'Disc images', settings: 'Settings' };
+const img = (u) => u ? `/api/img?u=${encodeURIComponent(u)}` : '';
+let templates = [], servers = [], serverId = null, libs = [], libId = null, items = [], current = null, dim = null, previewJob = null, searchTimer;
+const opt = { disc_type: 'dvd5', priority: 'balanced', subtitles: 'true', template: 'classic', 'm.standard': 'ntsc',
+  'm.behaviour.on_insert': 'menu', 'm.behaviour.after_title': 'menu', 'm.pages.scenes': 'true' };
+
+const TITLES = { library: 'Library', disc: 'Make a disc', queue: 'Burn queue', settings: 'Settings' };
 function route() {
-  const v = (location.hash || '#make').slice(1);
-  document.querySelectorAll('[data-view]').forEach((el) => el.classList.toggle('show', el.dataset.view.split(' ').includes(v)));
-  document.querySelectorAll('[data-nav]').forEach((a) => a.classList.toggle('on', a.dataset.nav === v));
+  let v = (location.hash || '#library').slice(1);
+  if (v === 'disc' && !current) v = 'library';
+  document.querySelectorAll('[data-view]').forEach((el) => el.classList.toggle('show', el.dataset.view === v));
+  document.querySelectorAll('[data-nav]').forEach((a) => a.classList.toggle('on', a.dataset.nav === v || (v === 'disc' && a.dataset.nav === 'library')));
   $('viewTitle').textContent = TITLES[v] || 'DVD Maker';
 }
-function serverInfo(settings) {
-  const s = settings.servers[0];
-  $('srvNow').innerHTML = s ? `Connected to <b>${esc(s.url)}</b>. Enter a new address and token to replace it.`
-    : 'Find your token in Plex Web: open any movie → ⋯ → Get Info → View XML. It is the <b>X-Plex-Token</b> at the end of the address.';
-  $('needServer').hidden = !!s;
+
+async function stats() {
+  const [s, d] = await Promise.all([api('/api/stats').catch(() => ({})), api('/api/drives').catch(() => [])]);
+  const c = [];
+  if (s.cpu != null) c.push(`<span class="chip">CPU ${s.cpu.toFixed(0)}%</span>`);
+  if (s.ram_total_gb) c.push(`<span class="chip">RAM ${s.ram_used_gb} / ${s.ram_total_gb} GB</span>`);
+  if (s.gpu) c.push(`<span class="chip">GPU ${s.gpu.util.toFixed(0)}% · ${s.gpu.mem_used_gb}/${s.gpu.mem_total_gb} GB · ${s.gpu.temp.toFixed(0)}°C</span>`);
+  const dr = d[0];
+  c.push(dr ? `<span class="chip"><span class="dot ${dr.media.blank ? 'ok' : 'warn'}"></span>${dr.media.present ? (dr.media.blank ? 'Blank ' + esc(dr.media.kind) : 'Disc not blank') : 'No disc'}</span>` : `<span class="chip"><span class="dot warn"></span>No drive</span>`);
+  $('stats').innerHTML = c.join('');
 }
-async function status(settings) {
-  const chips = [];
-  const hw = await api('/api/hardware').catch(() => null);
-  if (hw) $('hwNotes').innerHTML = hw.notes.map((n) => `<p>${esc(n)}</p>`).join('') || '<p>Encoding on the CPU.</p>';
-  if (hw) chips.push(`<span class="chip"><span class="dot ok"></span>Encoding: ${hw.best === 'qsv' ? 'Intel GPU' : hw.best === 'nvidia' ? 'NVIDIA + CPU' : 'CPU'}</span>`);
-  const drives = await api('/api/drives').catch(() => []);
-  const d = drives[0];
-  chips.push(d ? `<span class="chip"><span class="dot ${d.media.blank ? 'ok' : 'warn'}"></span>${esc((d.vendor + ' ' + d.model).trim() || d.device)} · ${d.media.present ? (d.media.blank ? 'blank ' + esc(d.media.kind) : 'disc not blank') : 'no disc'}</span>` : `<span class="chip"><span class="dot warn"></span>No drive found</span>`);
-  if (settings.servers.length) chips.push(`<span class="chip"><span class="dot ok"></span>${esc(settings.servers[0].name)}</span>`);
-  $('status').innerHTML = chips.join('');
+
+async function loadServers() {
+  servers = await api('/api/servers').catch(() => []);
+  $('noServer').hidden = servers.length > 0; $('libCard').hidden = !servers.length;
+  $('serverPick').innerHTML = servers.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join('');
+  $('serverPick').hidden = servers.length < 2;
+  $('serverList').innerHTML = servers.map((s) => `<div class="line"><span><b>${esc(s.name)}</b> <span class="muted">${esc(s.url)}</span></span><button onclick="removeServer('${s.id}')">Remove</button></div>`).join('') || '<p class="muted">None connected.</p>';
+  if (servers.length) { if (!servers.some((s) => s.id === serverId)) serverId = servers[0].id; $('serverPick').value = serverId; await loadLibs(); }
 }
-async function addServer() {
-  $('srvErr').textContent = '';
-  try { await api('/api/servers', { kind: 'plex', url: $('srvUrl').value, token: $('srvToken').value }); const st = await api('/api/settings'); serverInfo(st); status(st); location.hash = '#make'; }
-  catch (e) { $('srvErr').textContent = e.message; }
+async function loadLibs() {
+  libs = (await api(`/api/servers/${serverId}/libraries`).catch((e) => { $('items').innerHTML = `<p class="err">${esc(e.message)}</p>`; return []; }))
+    .filter((l) => ['movies', 'tvshows', 'homevideos', 'mixed'].includes(l.kind));
+  libId = libs[0]?.id;
+  $('libTabs').innerHTML = libs.map((l) => `<button data-lib="${l.id}" class="${l.id === libId ? 'on' : ''}">${esc(l.name)}</button>`).join('');
+  $('libTabs').querySelectorAll('button').forEach((b) => b.onclick = () => { libId = b.dataset.lib; $('libTabs').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b)); loadItems(); });
+  loadItems();
+}
+async function loadItems() {
+  if (!libId) { $('items').innerHTML = '<p class="muted">No movie or TV libraries found.</p>'; return; }
+  $('items').innerHTML = '<p class="muted">Loading…</p>';
+  const q = $('search').value.trim();
+  items = await api(`/api/servers/${serverId}/libraries/${libId}/items${q ? '?search=' + encodeURIComponent(q) : ''}`).catch(() => []);
+  $('items').innerHTML = items.map((it, i) => `<button class="poster" onclick="openItem(${i})"><div class="img" style="background-image:url('${img(it.images.poster || it.images.thumb)}')"></div><span class="t">${esc(it.name)}</span><span class="m">${it.year || ''} ${it.kind === 'series' ? '· TV' : it.duration ? '· ' + Math.round(it.duration / 60) + ' min' : ''}</span></button>`).join('') || '<p class="muted">Nothing here.</p>';
+}
+async function openItem(i) {
+  current = items[i];
+  $('dTitle').textContent = current.name; $('dOverview').textContent = current.overview || '';
+  $('dMeta').textContent = [current.year, current.kind === 'series' ? 'TV show' : current.duration ? Math.round(current.duration / 60) + ' min' : ''].filter(Boolean).join(' · ');
+  $('dArt').style.backgroundImage = `url('${img(current.images.poster || current.images.thumb)}')`;
+  $('label').value = current.name.toUpperCase().replace(/[^A-Z0-9 ]/g, '').slice(0, 32);
+  $('previewOut').innerHTML = ''; $('makeMsg').textContent = '';
+  $('seasonWrap').hidden = current.kind !== 'series';
+  if (current.kind === 'series') {
+    const seasons = (await api(`/api/servers/${serverId}/items/${current.id}/children`).catch(() => [])).filter((s) => s.kind === 'season');
+    $('season').innerHTML = seasons.map((s) => `<option value="${s.index}">${esc(s.name)}${s.child_count ? ' · ' + s.child_count + ' episodes' : ''}</option>`).join('');
+  }
+  location.hash = '#disc'; route();
+}
+
+function setNested(obj, path, val) { const k = path.split('.'); let o = obj; k.slice(0, -1).forEach((p) => o = o[p] = o[p] || {}); o[k[k.length - 1]] = val; }
+function renderPills() {
+  document.querySelectorAll('[data-opt]').forEach((el) => {
+    const key = el.dataset.opt;
+    const list = el.dataset.opts ? el.dataset.opts.split('|').map((x) => { const i = x.indexOf(':'); return [x.slice(0, i), x.slice(i + 1)]; })
+      : templates.map((t) => [t.id, t.id.replace('_', ' ').replace(/\b\w/g, (c) => c.toUpperCase())]);
+    const cur = opt[key] ?? '';
+    el.innerHTML = list.map(([v, l]) => `<button type="button" data-v="${esc(v)}" class="${v === cur ? 'on' : ''}" aria-pressed="${v === cur}" aria-label="${esc(l)}">${l.startsWith('#') ? `<span class="swatch" style="background:${l}"></span>` : esc(l)}</button>`).join('');
+    el.querySelectorAll('button').forEach((b) => b.onclick = () => { opt[key] = b.dataset.v; if (key === 'template') dim = null; renderPills(); });
+  });
+  const t = templates.find((x) => x.id === opt.template);
+  $('tplDesc').textContent = t ? t.description : '';
+  if (dim === null && t) $('dim').value = t.spec.background.dim;
+  $('dimVal').textContent = `· ${$('dim').value}%`;
+}
+function request(preview) {
+  const menu = {};
+  for (const [k, v] of Object.entries(opt)) if (k.startsWith('m.') && v !== '') setNested(menu, k.slice(2), v === 'true' ? true : v === 'false' ? false : v);
+  if (dim !== null) setNested(menu, 'background.dim', Number(dim));
+  const body = { server_id: serverId, item_id: current.id, title: current.name, template: opt.template, disc_type: opt.disc_type,
+    priority: opt.priority, subtitles: opt.subtitles === 'true', label: $('label').value, menu, preview };
+  if (current.kind === 'series') body.season = Number($('season').value);
+  return body;
 }
 async function make(preview) {
-  if (!$('title').value.trim()) return $('title').focus();
-  const body = { title: $('title').value.trim(), template: $('template').value, disc_type: $('disc').value, priority: $('priority').value, preview };
-  if ($('season').value !== '') body.season = Number($('season').value);
-  if ($('year').value !== '') body.year = Number($('year').value);
-  try { await api('/api/make', body); refresh(); if (!preview) location.hash = '#jobs'; } catch (e) { alertBox(e.message); }
+  if (!current) return;
+  try {
+    const j = await api('/api/make', request(preview));
+    if (preview) { previewJob = j.id; $('makeMsg').textContent = 'Drawing menus from your server’s artwork…'; $('previewOut').innerHTML = ''; }
+    else location.hash = '#queue';
+    refresh();
+  } catch (e) { $('makeMsg').textContent = e.message; }
 }
-function alertBox(msg) { $('jobs').insertAdjacentHTML('afterbegin', `<p class="err">${esc(msg)}</p>`); }
-async function burn(iso) {
-  try { await api('/api/burn', { iso }); refresh(); location.hash = '#jobs'; } catch (e) { alertBox(e.message); }
-}
+
 const STATE = { queued: 'Queued', menus: 'Working', encoding: 'Encoding', authoring: 'Authoring', waiting_for_disc: 'Waiting for disc', burning: 'Burning', verifying: 'Verifying', done: 'Done', failed: 'Failed' };
 async function refresh() {
   const jobs = await api('/api/jobs').catch(() => []);
-  if (jobs.length) $('jobs').innerHTML = jobs.map((j) => `
-    <div class="job">
-      <div class="row" style="justify-content:space-between; align-items:center"><b>${esc(j.title)}</b><span class="muted">${STATE[j.state] || esc(j.state)}</span></div>
-      ${j.state !== 'done' && j.state !== 'failed' ? `<div class="muted">${esc(j.stage)}</div><div class="bar"><div style="width:${Math.round(j.progress * 100)}%"></div></div>` : ''}
-      ${j.error ? `<div class="err">${esc(j.error)}</div>` : ''}
-      ${(j.discs || []).map((d) => d.previews ? `<div class="muted">${esc(d.name)} · ${d.titles} title(s)</div><div class="grid">${d.previews.map((p) => `<a href="${p}" target="_blank"><img src="${p}" loading="lazy"></a>`).join('')}</div>` : `<div class="muted">${esc(d.name)} ready</div>`).join('')}
-    </div>`).join('');
   const active = jobs.filter((j) => !['done', 'failed'].includes(j.state)).length;
   $('jobBadge').textContent = active; $('jobBadge').style.display = active ? 'flex' : 'none';
+  $('jobs').innerHTML = jobs.map((j) => `<div class="job">
+      <div class="row" style="justify-content:space-between; align-items:center"><b>${esc(j.title)}</b><span class="muted">${STATE[j.state] || esc(j.state)}</span></div>
+      ${!['done', 'failed'].includes(j.state) ? `<div class="muted">${esc(j.stage)}</div><div class="bar"><div style="width:${Math.round(j.progress * 100)}%"></div></div>` : ''}
+      ${j.error ? `<div class="err">${esc(j.error)}</div>` : ''}
+      ${(j.discs || []).map((d) => d.previews ? `<div class="muted">${esc(d.name)} · ${d.titles} title(s)</div><div class="shots">${d.previews.map((p) => `<a href="${p}" target="_blank"><img src="${p}" loading="lazy" alt=""></a>`).join('')}</div>` : `<div class="muted">${esc(d.name)} ready</div>`).join('')}
+    </div>`).join('') || '<p class="muted">Nothing yet.</p>';
+  if (previewJob) {
+    const j = jobs.find((x) => x.id === previewJob);
+    if (j && j.state === 'done') { previewJob = null; $('makeMsg').textContent = '';
+      const t = Date.now();
+      $('previewOut').innerHTML = j.discs.map((d) => `<h3>${esc(d.name.toUpperCase())}</h3><div class="shots">${d.previews.map((p) => `<a href="${p}?t=${t}" target="_blank"><img src="${p}?t=${t}" alt=""></a>`).join('')}</div>`).join(''); }
+    else if (j && j.state === 'failed') { previewJob = null; $('makeMsg').textContent = j.error; }
+    else if (j) $('makeMsg').textContent = j.stage || 'Working…';
+  }
   const isos = await api('/api/isos').catch(() => []);
-  $('isos').innerHTML = isos.length ? isos.map((i) => `<div class="iso"><span>${esc(i.name)} <span class="muted">· ${i.gb} GB</span></span><button class="primary" onclick="burn('${esc(i.name)}')">Burn</button></div>`).join('') : '<p class="muted">None yet.</p>';
+  $('isos').innerHTML = isos.map((i) => `<div class="line"><span>${esc(i.name)} <span class="muted">· ${i.gb} GB</span></span><button class="primary" onclick="burn('${esc(i.name)}')">Burn</button></div>`).join('') || '<p class="muted">None yet.</p>';
+}
+async function burn(iso) { try { await api('/api/burn', { iso }); refresh(); } catch (e) { alert(e.message); } }
+
+const HELP = { plex: ['PLEX TOKEN', 'http://192.168.25.6:32400', 'In Plex Web: open any movie → ⋯ → Get Info → View XML. The token is the X-Plex-Token at the end of the address.'],
+  jellyfin: ['API KEY', 'http://192.168.25.6:8096', 'In Jellyfin: Dashboard → API Keys → +, and name it DVD Maker.'],
+  emby: ['API KEY', 'http://192.168.25.6:8096', 'In Emby: Settings → Advanced → API Keys → New API Key.'] };
+function kindHelp() { const h = HELP[$('srvKind').value]; $('tokLabel').textContent = h[0]; $('srvUrl').placeholder = h[1]; $('tokHelp').textContent = h[2]; }
+async function addServer() {
+  $('srvErr').textContent = '';
+  try { await api('/api/servers', { kind: $('srvKind').value, url: $('srvUrl').value.trim(), token: $('srvToken').value.trim() }); $('srvUrl').value = $('srvToken').value = ''; await loadServers(); location.hash = '#library'; }
+  catch (e) { $('srvErr').textContent = e.message; }
+}
+async function removeServer(id) { await api(`/api/servers/${id}`, null, 'DELETE'); loadServers(); }
+
+async function init() {
+  window.onhashchange = route; route();
+  $('srvKind').onchange = kindHelp; kindHelp();
+  $('serverPick').onchange = () => { serverId = $('serverPick').value; loadLibs(); };
+  $('search').oninput = () => { clearTimeout(searchTimer); searchTimer = setTimeout(loadItems, 400); };
+  $('dim').oninput = () => { dim = $('dim').value; $('dimVal').textContent = `· ${dim}%`; };
+  templates = await api('/api/menu/templates');
+  renderPills();
+  api('/api/hardware').then((hw) => { $('hwNotes').innerHTML = hw.notes.map((n) => `<p>${esc(n)}</p>`).join('') || '<p>Encoding on the CPU.</p>'; });
+  loadServers();
+  stats(); setInterval(stats, 3000);
+  refresh(); setInterval(refresh, 2000);
 }
 init();
 </script>

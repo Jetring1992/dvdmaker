@@ -2,9 +2,9 @@
 
 ## Next
 - **Full web interface** matching the [UI demo](https://claude.ai/artifact/54sMgpQcQfx9sjvc2RY81o): library browser with posters, disc planner, menu designer with live preview (the engine and `/api/menu/preview` already exist), burn queue.
-- **Subtitles on the disc**: SRT and PGS to DVD subpictures (`authoring/pgs.py` is already in the repo), selectable from the Audio & Subtitles menu.
-- **Disc label** field (the name a computer shows for the disc).
-- **Live system bar**: CPU, RAM, GPU use and temperature while encoding.
+- ~~Subtitles on the disc~~ (done: text and PGS, up to 2 tracks)
+- ~~Disc label field~~ (done)
+- ~~Live system bar~~ (done)
 - **Test burn**: a 1-minute disc image with the real menus, to check a player before burning the whole thing.
 
 ## Blu-ray

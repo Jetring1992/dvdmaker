@@ -17,13 +17,22 @@ from dvdmaker.models import DiscContent, DiscType, TVStandard
 from dvdmaker.plan import video_kbps
 from dvdmaker.probe import probe
 
+LANGS = {"eng": "English", "en": "English", "spa": "Español", "es": "Español", "fre": "Français", "fra": "Français",
+         "fr": "Français", "ger": "Deutsch", "deu": "Deutsch", "de": "Deutsch", "ita": "Italiano", "it": "Italiano",
+         "por": "Português", "pt": "Português", "jpn": "日本語", "ja": "日本語"}
+
+
+def _lang_label(code: str) -> str:
+    return LANGS.get((code or "").lower(), (code or "Subtitles").upper() if code and code != "und" else "Subtitles")
+
+
 Progress = Callable[[str, float], None]  # (stage, 0..1)
 
 
 def build_disc(content: DiscContent, spec: MenuSpec, workdir: str | Path, iso_path: str | Path,
                disc_type: DiscType = DiscType.DVD5, encoder: Optional[Encoder] = None,
                max_audio_tracks: int = 2, progress: Optional[Progress] = None,
-               keep_workdir: bool = False) -> Path:
+               keep_workdir: bool = False, label: Optional[str] = None, max_subtitles: int = 2) -> Path:
     work = Path(workdir)
     work.mkdir(parents=True, exist_ok=True)
     hw = detect()
@@ -42,6 +51,13 @@ def build_disc(content: DiscContent, spec: MenuSpec, workdir: str | Path, iso_pa
                      for i in range(n_audio))
     kbps = video_kbps(total, disc_type, audio_kbps + 30)
 
+    # subtitles: the first title's usable tracks, in order (same streams on every title)
+    from dvdmaker.authoring.subtitles import add_subtitles, usable
+    from dvdmaker.models import Track
+    sub_tracks = usable(infos[0].subtitles)[:max_subtitles] if infos and max_subtitles else []
+    content.subtitle_tracks = [Track(lang=s.lang, label=_lang_label(s.lang) + (" (forced)" if s.forced else ""))
+                               for s in sub_tracks]
+
     mpgs: List[str] = []
     for i, (t, info) in enumerate(zip(content.titles, infos), start=1):
         tdir = work / f"title{i:02d}"
@@ -55,6 +71,10 @@ def build_disc(content: DiscContent, spec: MenuSpec, workdir: str | Path, iso_pa
         out = str(work / f"title{i:02d}.mpg")
         run_commands(build_title_commands(job, out, str(tdir)), duration=t.duration,
                      progress=lambda f, i=i: report(f"Encoding title {i} of {len(infos)}", f))
+        if sub_tracks:
+            report(f"Adding subtitles to title {i}", 0.0)
+            wanted = [next((x for x in info.subtitles if x.lang == s.lang and x.kind == s.kind), None) for s in sub_tracks]
+            add_subtitles(out, t.source, [w for w in wanted if w], spec.standard, spec.aspect, tdir / "subs")
         if not keep_workdir:
             shutil.rmtree(tdir, ignore_errors=True)
         mpgs.append(out)
@@ -66,7 +86,7 @@ def build_disc(content: DiscContent, spec: MenuSpec, workdir: str | Path, iso_pa
     report("Authoring disc", 0.0)
     vts = build_video_ts(author, menus, mpgs, work / "DVD")
     report("Writing disc image", 0.0)
-    label = f"{content.title} {content.subtitle or ''} D{content.disc_index}"
+    label = label or f"{content.title} {content.subtitle or ''} D{content.disc_index}"
     iso = make_iso(vts, iso_path, label)
     if not keep_workdir:
         shutil.rmtree(work, ignore_errors=True)
