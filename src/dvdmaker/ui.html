@@ -8,27 +8,41 @@
   :root { --bg:#0F1115; --card:#171A21; --line:#262A33; --text:#E8EAED; --muted:#9AA0AA; --accent:#F5A524; --ok:#8FD19E; --bad:#FF9C8A; }
   * { box-sizing: border-box; }
   body { margin:0; background:var(--bg); color:var(--text); font:15px/1.45 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
-  .app { display:flex; flex-wrap:wrap; min-height:100vh; }
-  nav { flex:1 1 220px; max-width:100%; background:#0B0D11; border-right:1px solid #232733; padding:22px 14px; display:flex; flex-direction:column; gap:6px; }
-  nav .brand { display:flex; align-items:center; gap:10px; padding:0 8px 18px; font-size:19px; font-weight:700; }
+  .top { position:sticky; top:0; z-index:30; height:56px; display:flex; align-items:center; gap:12px; padding:0 16px; background:#0B0D11; border-bottom:1px solid #232733; }
+  .top .menu { width:44px; height:44px; padding:0; border:0; display:flex; align-items:center; justify-content:center; }
+  .top .brand { display:flex; align-items:center; gap:10px; font-size:18px; font-weight:700; color:var(--text); text-decoration:none; }
+  .top .stats { margin-left:auto; display:flex; flex-wrap:wrap; justify-content:flex-end; gap:6px; }
+  .app { display:flex; min-height:calc(100vh - 56px); }
+  nav { width:220px; flex:none; background:#0B0D11; border-right:1px solid #232733; padding:14px 12px; display:flex; flex-direction:column; gap:4px; transition:margin-left .2s; }
+  body.nav-closed nav { margin-left:-221px; }
   nav a { display:flex; align-items:center; gap:12px; height:44px; padding:0 12px; border-radius:9px; color:#A9AEB7; text-decoration:none; font-weight:600; }
+  nav a svg { flex:none; }
   nav a.on { background:#1E222C; color:#fff; } nav a:hover { color:#fff; }
+  .scrim { display:none; }
+  @media (max-width: 820px) {
+    nav { position:fixed; top:56px; bottom:0; left:0; z-index:25; margin-left:0; }
+    body.nav-closed nav { margin-left:-221px; }
+    body:not(.nav-closed) .scrim { display:block; position:fixed; inset:56px 0 0 0; background:rgba(0,0,0,.5); z-index:20; }
+    .top .stats .chip:not(.drive) { display:none; }
+  }
   .badge { margin-left:auto; min-width:20px; height:20px; padding:0 6px; border-radius:10px; background:var(--accent); color:#1A1206; font-size:11px; font-weight:700; display:none; align-items:center; justify-content:center; }
-  main { flex:999 1 560px; min-width:0; padding:20px 28px 60px; display:flex; flex-direction:column; gap:18px; }
-  .stats { display:flex; flex-wrap:wrap; gap:8px; }
-  .chip { display:inline-flex; align-items:center; gap:6px; padding:6px 11px; border-radius:20px; background:var(--card); border:1px solid var(--line); font-size:13px; font-variant-numeric:tabular-nums; }
+  main { flex:1; min-width:0; padding:20px 28px 60px; display:flex; flex-direction:column; gap:18px; }
+  .chip { display:inline-flex; align-items:center; gap:6px; padding:5px 10px; border-radius:20px; background:var(--card); border:1px solid var(--line); font-size:12px; font-variant-numeric:tabular-nums; white-space:nowrap; }
   .dot { width:8px; height:8px; border-radius:4px; background:var(--muted); } .dot.ok { background:var(--ok); } .dot.warn { background:var(--accent); }
-  h1 { margin:0; font-size:28px; } h2 { margin:0 0 12px; font-size:18px; } h3 { margin:0 0 8px; font-size:13px; color:var(--muted); letter-spacing:.05em; }
+  h1 { margin:0; font-size:26px; } h2 { margin:0 0 12px; font-size:18px; } h3 { margin:0 0 8px; font-size:12px; color:var(--muted); letter-spacing:.06em; }
   .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:18px; }
   .row { display:flex; flex-wrap:wrap; gap:12px; align-items:flex-end; }
   label { display:flex; flex-direction:column; gap:6px; font-size:12px; font-weight:600; color:var(--muted); letter-spacing:.04em; }
+  label.check { flex-direction:row; align-items:center; gap:10px; font-size:14px; color:var(--text); letter-spacing:0; font-weight:500; min-height:36px; }
+  label.check input { width:20px; height:20px; accent-color:var(--accent); }
   input, select { height:42px; padding:0 12px; background:var(--bg); color:var(--text); border:1px solid #2F3440; border-radius:9px; font:inherit; min-width:0; }
-  input[type=range] { height:auto; padding:0; accent-color:var(--accent); width:100%; }
+  input[type=range] { height:auto; padding:0; accent-color:var(--accent); width:100%; border:0; background:none; }
   button { height:42px; padding:0 18px; border-radius:9px; border:1px solid #3A4150; background:transparent; color:var(--text); font:inherit; font-weight:600; cursor:pointer; }
   button.primary { background:var(--accent); border-color:var(--accent); color:#1A1206; }
-  .pills { display:flex; flex-wrap:wrap; gap:6px; } .pills button { height:36px; padding:0 12px; font-size:13px; background:var(--bg); border-color:#2A2F3A; color:#A9AEB7; }
+  button.small { height:34px; padding:0 12px; font-size:13px; }
+  .pills { display:flex; flex-wrap:wrap; gap:6px; } .pills button { height:34px; padding:0 11px; font-size:13px; background:var(--bg); border-color:#2A2F3A; color:#A9AEB7; }
   .pills button.on { border-color:var(--accent); color:#fff; background:#2A2F3A; }
-  .swatch { width:20px; height:20px; border-radius:10px; display:inline-block; border:1px solid #3A4150; vertical-align:middle; }
+  .swatch { width:18px; height:18px; border-radius:9px; display:inline-block; border:1px solid #3A4150; vertical-align:middle; }
   .tabs { display:flex; flex-wrap:wrap; gap:6px; }
   .tabs button { border:0; border-radius:0; border-bottom:2px solid transparent; color:var(--muted); }
   .tabs button.on { border-bottom-color:var(--accent); color:#fff; }
@@ -38,31 +52,48 @@
   .poster:hover .img { border-color:var(--accent); }
   .poster .t { font-size:13px; font-weight:600; } .poster .m { font-size:12px; color:var(--muted); }
   .detail { display:flex; flex-wrap:wrap; gap:20px; }
-  .detail .art { flex:0 0 160px; aspect-ratio:2/3; border-radius:10px; background:#232833 center/cover; }
+  .detail .art { flex:0 0 150px; aspect-ratio:2/3; border-radius:10px; background:#232833 center/cover; }
   .detail .info { flex:1 1 320px; min-width:0; display:flex; flex-direction:column; gap:12px; }
-  .opts { display:grid; grid-template-columns:repeat(auto-fill, minmax(260px, 1fr)); gap:18px; }
-  .muted { color:var(--muted); font-size:13px; } .err { color:var(--bad); white-space:pre-wrap; font-size:13px; }
+  .opts { display:grid; grid-template-columns:repeat(auto-fill, minmax(250px, 1fr)); gap:18px; }
+  .muted { color:var(--muted); font-size:13px; } .err { color:var(--bad); white-space:pre-wrap; font-size:13px; } .good { color:var(--ok); font-size:13px; }
   .job { border-top:1px solid var(--line); padding:14px 0; display:flex; flex-direction:column; gap:8px; } .job:first-child { border-top:0; padding-top:0; }
   .bar { height:8px; background:var(--bg); border-radius:4px; overflow:hidden; } .bar > div { height:100%; background:var(--accent); }
   .shots { display:grid; grid-template-columns:repeat(auto-fill, minmax(260px, 1fr)); gap:10px; } .shots img { width:100%; border-radius:6px; display:block; }
   .line { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; padding:10px 0; border-top:1px solid var(--line); } .line:first-child { border-top:0; }
+  .designer { display:flex; flex-wrap:wrap; gap:18px; align-items:flex-start; }
+  .designer .stage { flex:999 1 520px; min-width:0; display:flex; flex-direction:column; gap:12px; }
+  .designer .panel { flex:1 1 340px; max-width:100%; display:flex; flex-direction:column; gap:8px; }
+  .tv { background:#050608; border:1px solid var(--line); border-radius:16px; padding:12px; }
+  .tv img { width:100%; aspect-ratio:16/9; object-fit:contain; display:block; border-radius:6px; background:#000; }
+  details { background:var(--card); border:1px solid var(--line); border-radius:12px; }
+  details summary { cursor:pointer; list-style:none; padding:14px 16px; font-weight:700; display:flex; justify-content:space-between; }
+  details summary::after { content:'▾'; color:var(--muted); } details[open] summary::after { content:'▴'; }
+  details .body { padding:0 16px 16px; display:flex; flex-direction:column; gap:14px; }
+  .settings { display:grid; grid-template-columns:repeat(auto-fill, minmax(420px, 1fr)); gap:18px; }
+  @media (max-width: 520px) { .settings { grid-template-columns:1fr; } main { padding:16px; } }
+  .settings .card { display:flex; flex-direction:column; gap:12px; }
   [data-view] { display:none; } [data-view].show { display:block; }
+  .savebar { position:sticky; bottom:12px; display:flex; justify-content:flex-end; gap:10px; align-items:center; }
 </style>
 </head>
 <body>
+<header class="top">
+  <button class="menu" id="menuBtn" aria-label="Show or hide the menu" aria-expanded="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+  <a class="brand" href="#library"><svg width="28" height="28" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="14" fill="none" stroke="#F5A524" stroke-width="2.5"/><circle cx="16" cy="16" r="4" fill="#F5A524"/></svg>DVD Maker</a>
+  <div class="stats" id="stats"></div>
+</header>
+<div class="scrim" id="scrim"></div>
 <div class="app">
 <nav aria-label="Main">
-  <div class="brand"><svg width="28" height="28" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="14" fill="none" stroke="#F5A524" stroke-width="2.5"/><circle cx="16" cy="16" r="4" fill="#F5A524"/></svg>DVD Maker</div>
-  <a href="#library" data-nav="library">Library</a>
-  <a href="#queue" data-nav="queue">Burn queue <span class="badge" id="jobBadge"></span></a>
-  <a href="#settings" data-nav="settings">Settings</a>
+  <a href="#library" data-nav="library"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 5h4v14H4zM10 5h4v14h-4zM16 6l3.5-1 3 13.5-3.5 1z"/></svg>Library</a>
+  <a href="#designer" data-nav="designer"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 5h18v12H3zM8 21h8M12 17v4M7 9h6M7 12h4"/></svg>Menu Designer</a>
+  <a href="#queue" data-nav="queue"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2"/></svg>Burn queue <span class="badge" id="jobBadge"></span></a>
+  <a href="#settings" data-nav="settings"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg>Settings</a>
 </nav>
 <main>
-  <div class="row" style="justify-content:space-between; align-items:center">
-    <h1 id="viewTitle">Library</h1>
-    <div class="stats" id="stats"></div>
-  </div>
+  <h1 id="viewTitle">Library</h1>
 
+  <!-- LIBRARY -->
   <section data-view="library">
     <div class="card" id="noServer" hidden>No media server yet. <a href="#settings" style="color:var(--accent)">Connect Plex, Jellyfin or Emby</a>.</div>
     <div class="card" id="libCard">
@@ -77,6 +108,7 @@
     </div>
   </section>
 
+  <!-- DISC -->
   <section data-view="disc">
     <div class="card">
       <div class="detail">
@@ -94,32 +126,16 @@
       </div>
     </div>
     <div class="card" style="margin-top:18px">
-      <h2>Disc</h2>
       <div class="opts">
         <div><h3>DISC TYPE</h3><div class="pills" data-opt="disc_type" data-opts="dvd5:DVD-5 · 4.7 GB|dvd9:DVD-9 · 8.5 GB"></div></div>
         <div><h3>TV SEASONS</h3><div class="pills" data-opt="priority" data-opts="best:Best picture|balanced:Balanced|fewer:Fewer discs"></div></div>
-        <div><h3>TV STANDARD</h3><div class="pills" data-opt="m.standard" data-opts="ntsc:NTSC (US)|pal:PAL"></div></div>
-        <div><h3>SUBTITLES</h3><div class="pills" data-opt="subtitles" data-opts="true:Include (up to 2)|false:None"></div></div>
+        <div><h3>SUBTITLES</h3><div class="pills" data-opt="subtitles" data-opts="true:Include|false:None"></div></div>
       </div>
-    </div>
-    <div class="card" style="margin-top:18px">
-      <h2>Menu</h2>
-      <h3>TEMPLATE</h3>
-      <div class="pills" data-opt="template" style="margin-bottom:6px"></div>
-      <p class="muted" id="tplDesc" style="margin:0 0 16px"></p>
-      <div class="opts">
-        <div><h3>BACKGROUND</h3><div class="pills" data-opt="m.background.kind" data-opts=":Template default|art:Backdrop art|poster:Blurred poster|solid:Solid colour|motion:Motion clip"></div></div>
-        <div><h3>DIM BACKGROUND <span id="dimVal"></span></h3><input type="range" min="0" max="90" step="5" id="dim" aria-label="Dim background"></div>
-        <div><h3>TITLE</h3><div class="pills" data-opt="m.text.position" data-opts=":Template default|top_left:Top left|top_center:Top centre|center:Centre|bottom_left:Bottom left"></div></div>
-        <div><h3>TITLE FONT</h3><div class="pills" data-opt="m.text.font" data-opts=":Template default|Oswald:Oswald|Bebas Neue:Bebas Neue|Playfair Display:Playfair|Cinzel:Cinzel|Caveat:Caveat|Fredoka:Fredoka|Press Start 2P:Pixel|Inter:Inter"></div></div>
-        <div><h3>BUTTON HIGHLIGHT</h3><div class="pills" data-opt="m.buttons.style" data-opts=":Template default|text:Colour change|underline:Underline|pill:Pill|box:Box|arrow:Arrow"></div></div>
-        <div><h3>HIGHLIGHT COLOUR</h3><div class="pills" data-opt="m.buttons.highlight_color" data-opts=":Default|#F5A524:#F5A524|#FFFFFF:#FFFFFF|#7CC4FF:#7CC4FF|#FF5CA8:#FF5CA8|#FFD23F:#FFD23F|#4CC46A:#4CC46A"></div></div>
-        <div><h3>MUSIC</h3><div class="pills" data-opt="m.audio.kind" data-opts=":Template default|theme:Theme song|clip:Clip sound|none:Silent"></div></div>
-        <div><h3>WHEN THE DISC GOES IN</h3><div class="pills" data-opt="m.behaviour.on_insert" data-opts="menu:Show menu|play:Play|play_all:Play everything"></div></div>
-        <div><h3>WHEN AN EPISODE ENDS</h3><div class="pills" data-opt="m.behaviour.after_title" data-opts="menu:Back to menu|next:Next episode"></div></div>
-        <div><h3>SCENE SELECTION</h3><div class="pills" data-opt="m.pages.scenes" data-opts="true:On|false:Off"></div></div>
-      </div>
-      <div class="row" style="margin-top:20px">
+      <h3 style="margin-top:18px">MENU</h3>
+      <div class="pills" data-opt="template"></div>
+      <p class="muted" id="tplDesc"></p>
+      <p class="muted">Want something different? Design it in the <a href="#designer" style="color:var(--accent)">Menu Designer</a> and save it; it shows up here.</p>
+      <div class="row" style="margin-top:12px">
         <button onclick="make(true)">Preview menus</button>
         <button class="primary" onclick="make(false)">Build disc</button>
         <span class="muted" id="makeMsg"></span>
@@ -128,6 +144,26 @@
     </div>
   </section>
 
+  <!-- DESIGNER -->
+  <section data-view="designer">
+    <div class="designer">
+      <div class="stage">
+        <div class="card">
+          <div class="row">
+            <label style="flex:2 1 240px">PREVIEW WITH<select id="dItem"><option value="">Pick a title from your library…</option></select></label>
+            <label id="dSeasonWrap" style="flex:1 1 120px" hidden>SEASON<select id="dSeason"></select></label>
+            <label style="flex:1 1 180px">START FROM<select id="dBase"></select></label>
+          </div>
+        </div>
+        <div class="tabs" id="dPages"></div>
+        <div class="tv"><img id="dImg" alt="Menu preview"></div>
+        <p class="muted" id="dMsg">Pick a title above to preview your design with its artwork.</p>
+      </div>
+      <div class="panel" id="dPanel"></div>
+    </div>
+  </section>
+
+  <!-- QUEUE -->
   <section data-view="queue">
     <div class="card"><h2>Jobs</h2><div id="jobs"><p class="muted">Nothing yet.</p></div></div>
     <div class="card" style="margin-top:18px">
@@ -137,20 +173,86 @@
     </div>
   </section>
 
+  <!-- SETTINGS -->
   <section data-view="settings">
-    <div class="card">
-      <h2>Media servers</h2>
-      <div id="serverList"></div>
-      <div class="row" style="margin-top:14px">
-        <label style="flex:0 1 150px">TYPE<select id="srvKind"><option value="plex">Plex</option><option value="jellyfin">Jellyfin</option><option value="emby">Emby</option></select></label>
-        <label style="flex:1 1 240px">SERVER ADDRESS<input id="srvUrl"></label>
-        <label style="flex:1 1 240px"><span id="tokLabel">PLEX TOKEN</span><input id="srvToken"></label>
-        <button class="primary" onclick="addServer()">Connect</button>
+    <div class="settings">
+      <div class="card">
+        <h2>Media servers</h2>
+        <div id="serverList"></div>
+        <div class="row">
+          <label style="flex:0 1 130px">TYPE<select id="srvKind"><option value="plex">Plex</option><option value="jellyfin">Jellyfin</option><option value="emby">Emby</option></select></label>
+          <label style="flex:1 1 200px">SERVER ADDRESS<input id="srvUrl"></label>
+          <label style="flex:1 1 200px"><span id="tokLabel">PLEX TOKEN</span><input id="srvToken"></label>
+          <button class="primary" onclick="addServer()">Connect</button>
+        </div>
+        <p class="muted" id="tokHelp"></p><p class="err" id="srvErr"></p>
+        <h3>PATH MAPPINGS <span style="font-weight:400; letter-spacing:0">· only if a file can't be found</span></h3>
+        <div id="maps"></div>
+        <div><button class="small" onclick="S.path_mappings.push({server_prefix:'', local_prefix:'/media'}); renderMaps()">Add mapping</button></div>
       </div>
-      <p class="muted" id="tokHelp"></p>
-      <p class="err" id="srvErr"></p>
+
+      <div class="card">
+        <h2>Drive &amp; burning</h2>
+        <label>DRIVE<select data-set="drive" id="driveSel"></select></label>
+        <div><h3>BURN SPEED</h3><div class="pills" data-setpill="burn_speed" data-opts="2:2×|4:4× (recommended)|8:8×|0:Max"></div></div>
+        <label class="check"><input type="checkbox" data-set="verify">Read back and check every disc after burning</label>
+        <label class="check"><input type="checkbox" data-set="eject">Eject when finished</label>
+        <label class="check"><input type="checkbox" data-set="booktype_dvdrom">Mark DVD+R discs as DVD-ROM (helps old players)</label>
+      </div>
+
+      <div class="card">
+        <h2>Encoding</h2>
+        <div><h3>ENCODER</h3><div class="pills" data-setpill="encoder" id="encPills"></div></div>
+        <div id="hwNotes" class="muted"></div>
+        <div class="row">
+          <label style="flex:1 1 140px">AUDIO TRACKS<select data-set="max_audio" data-num><option>1</option><option>2</option><option>3</option><option>4</option></select></label>
+          <label style="flex:1 1 140px">SUBTITLE TRACKS<select data-set="max_subtitles" data-num><option>0</option><option>1</option><option>2</option><option>3</option><option>4</option></select></label>
+        </div>
+        <label>PREFERRED AUDIO LANGUAGES<input data-set="audio_langs" data-list placeholder="eng, jpn"></label>
+        <label>PREFERRED SUBTITLE LANGUAGES<input data-set="subtitle_langs" data-list placeholder="eng"></label>
+      </div>
+
+      <div class="card">
+        <h2>Disc defaults</h2>
+        <div><h3>TV STANDARD</h3><div class="pills" data-setpill="standard" data-opts="ntsc:NTSC (US)|pal:PAL"></div></div>
+        <div><h3>DISC TYPE</h3><div class="pills" data-setpill="disc_type" data-opts="dvd5:DVD-5|dvd9:DVD-9"></div></div>
+        <div><h3>TV SEASONS</h3><div class="pills" data-setpill="priority" data-opts="best:Best picture|balanced:Balanced|fewer:Fewer discs"></div></div>
+        <div class="row">
+          <label style="flex:1 1 140px">MOVIE MENU<select data-set="template_movie" class="tplSel"></select></label>
+          <label style="flex:1 1 140px">TV MENU<select data-set="template_tv" class="tplSel"></select></label>
+          <label style="flex:1 1 140px">HOME VIDEO MENU<select data-set="template_home" class="tplSel"></select></label>
+        </div>
+        <div><h3>WHEN THE DISC GOES IN</h3><div class="pills" data-setpill="on_insert" data-opts="menu:Show menu|play:Play|play_all:Play everything"></div></div>
+        <div><h3>WHEN AN EPISODE ENDS</h3><div class="pills" data-setpill="after_title" data-opts="menu:Back to menu|next:Next episode"></div></div>
+      </div>
+
+      <div class="card">
+        <h2>Automation</h2>
+        <label class="check"><input type="checkbox" data-set="watch_enabled">Watch a collection and queue whatever is added</label>
+        <label>COLLECTION NAME<input data-set="watch_collection" placeholder="To Burn"></label>
+        <label>TAG AFTER A VERIFIED BURN<input data-set="tag_after_burn" placeholder="Burned to DVD (leave empty for none)"></label>
+        <label class="check"><input type="checkbox" data-set="auto_burn">Burn automatically when a blank disc is inserted</label>
+      </div>
+
+      <div class="card">
+        <h2>Notifications</h2>
+        <label>APPRISE URL(S)<input data-set="apprise_url" placeholder="ntfy://ntfy.sh/my-dvd-maker  or  discord://…"></label>
+        <p class="muted" style="margin:0">Works with ntfy, Discord, Pushover, Telegram, email and many more. Separate several with spaces.</p>
+        <label class="check"><input type="checkbox" data-setlist="notify_on" value="insert">When a disc image is ready (insert a blank)</label>
+        <label class="check"><input type="checkbox" data-setlist="notify_on" value="done">When a disc is burned</label>
+        <label class="check"><input type="checkbox" data-setlist="notify_on" value="failed">When something fails</label>
+        <div class="row"><button class="small" onclick="testNotify()">Send a test</button><span class="muted" id="notifyMsg"></span></div>
+      </div>
+
+      <div class="card">
+        <h2>Storage</h2>
+        <div id="storage" class="muted"></div>
+        <label>KEEP DISC IMAGES FOR (DAYS)<input type="number" min="0" data-set="keep_images_days" data-num></label>
+        <p class="muted" style="margin:0">Kept images can be burned again for extra copies. 0 keeps them forever.</p>
+        <div class="row"><button class="small" onclick="cleanNow(false)">Clean up old files now</button><button class="small" onclick="cleanNow(true)">Delete all disc images</button></div>
+      </div>
     </div>
-    <div class="card" style="margin-top:18px"><h2>Hardware</h2><div id="hwNotes" class="muted"></div></div>
+    <div class="savebar"><span class="muted" id="saveMsg"></span><button class="primary" onclick="saveSettings()">Save settings</button></div>
   </section>
 </main>
 </div>
@@ -159,41 +261,51 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 async function api(path, body, method) {
   const r = await fetch(path, body || method ? { method: method || 'POST', headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined } : {});
+  if ((r.headers.get('content-type') || '').startsWith('image/')) return r.blob();
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data.detail || r.statusText);
+  if (!r.ok) throw new Error(data.detail ? (typeof data.detail === 'string' ? data.detail : JSON.stringify(data.detail)) : r.statusText);
   return data;
 }
 const img = (u) => u ? `/api/img?u=${encodeURIComponent(u)}` : '';
-let templates = [], servers = [], serverId = null, libs = [], libId = null, items = [], current = null, dim = null, previewJob = null, searchTimer;
-const opt = { disc_type: 'dvd5', priority: 'balanced', subtitles: 'true', template: 'classic', 'm.standard': 'ntsc',
-  'm.behaviour.on_insert': 'menu', 'm.behaviour.after_title': 'menu', 'm.pages.scenes': 'true' };
+const clone = (o) => JSON.parse(JSON.stringify(o));
+let S = {}, templates = [], servers = [], serverId = null, libs = [], libId = null, items = [], current = null, previewJob = null, searchTimer;
+const opt = { disc_type: 'dvd5', priority: 'balanced', subtitles: 'true', template: 'classic' };
 
-const TITLES = { library: 'Library', disc: 'Make a disc', queue: 'Burn queue', settings: 'Settings' };
+// ---------- layout
+function setNav(open) { document.body.classList.toggle('nav-closed', !open); $('menuBtn').setAttribute('aria-expanded', open); try { localStorage.setItem('navOpen', open ? '1' : '0'); } catch (e) {} }
+function mobile() { return matchMedia('(max-width: 820px)').matches; }
+$('menuBtn').onclick = () => setNav(document.body.classList.contains('nav-closed'));
+$('scrim').onclick = () => setNav(false);
+const TITLES = { library: 'Library', disc: 'Make a disc', designer: 'Menu Designer', queue: 'Burn queue', settings: 'Settings' };
 function route() {
   let v = (location.hash || '#library').slice(1);
   if (v === 'disc' && !current) v = 'library';
   document.querySelectorAll('[data-view]').forEach((el) => el.classList.toggle('show', el.dataset.view === v));
   document.querySelectorAll('[data-nav]').forEach((a) => a.classList.toggle('on', a.dataset.nav === v || (v === 'disc' && a.dataset.nav === 'library')));
   $('viewTitle').textContent = TITLES[v] || 'DVD Maker';
+  if (mobile()) setNav(false);
+  if (v === 'settings') loadSettingsView();
 }
 
+// ---------- status bar
 async function stats() {
   const [s, d] = await Promise.all([api('/api/stats').catch(() => ({})), api('/api/drives').catch(() => [])]);
   const c = [];
   if (s.cpu != null) c.push(`<span class="chip">CPU ${s.cpu.toFixed(0)}%</span>`);
-  if (s.ram_total_gb) c.push(`<span class="chip">RAM ${s.ram_used_gb} / ${s.ram_total_gb} GB</span>`);
+  if (s.ram_total_gb) c.push(`<span class="chip">RAM ${s.ram_used_gb}/${s.ram_total_gb} GB</span>`);
   if (s.gpu) c.push(`<span class="chip">GPU ${s.gpu.util.toFixed(0)}% · ${s.gpu.mem_used_gb}/${s.gpu.mem_total_gb} GB · ${s.gpu.temp.toFixed(0)}°C</span>`);
   const dr = d[0];
-  c.push(dr ? `<span class="chip"><span class="dot ${dr.media.blank ? 'ok' : 'warn'}"></span>${dr.media.present ? (dr.media.blank ? 'Blank ' + esc(dr.media.kind) : 'Disc not blank') : 'No disc'}</span>` : `<span class="chip"><span class="dot warn"></span>No drive</span>`);
+  c.push(dr ? `<span class="chip drive"><span class="dot ${dr.media.blank ? 'ok' : 'warn'}"></span>${dr.media.present ? (dr.media.blank ? 'Blank ' + esc(dr.media.kind) : 'Disc not blank') : 'No disc'}</span>` : `<span class="chip drive"><span class="dot warn"></span>No drive</span>`);
   $('stats').innerHTML = c.join('');
 }
 
+// ---------- library
 async function loadServers() {
   servers = await api('/api/servers').catch(() => []);
   $('noServer').hidden = servers.length > 0; $('libCard').hidden = !servers.length;
   $('serverPick').innerHTML = servers.map((s) => `<option value="${s.id}">${esc(s.name)}</option>`).join('');
   $('serverPick').hidden = servers.length < 2;
-  $('serverList').innerHTML = servers.map((s) => `<div class="line"><span><b>${esc(s.name)}</b> <span class="muted">${esc(s.url)}</span></span><button onclick="removeServer('${s.id}')">Remove</button></div>`).join('') || '<p class="muted">None connected.</p>';
+  $('serverList').innerHTML = servers.map((s) => `<div class="line"><span><b>${esc(s.name)}</b> <span class="muted">${esc(s.url)}</span> <span id="ping-${s.id}" class="muted"></span></span><span class="row"><button class="small" onclick="pingServer('${s.id}')">Test</button><button class="small" onclick="removeServer('${s.id}')">Remove</button></span></div>`).join('') || '<p class="muted">None connected.</p>';
   if (servers.length) { if (!servers.some((s) => s.id === serverId)) serverId = servers[0].id; $('serverPick').value = serverId; await loadLibs(); }
 }
 async function loadLibs() {
@@ -210,7 +322,9 @@ async function loadItems() {
   const q = $('search').value.trim();
   items = await api(`/api/servers/${serverId}/libraries/${libId}/items${q ? '?search=' + encodeURIComponent(q) : ''}`).catch(() => []);
   $('items').innerHTML = items.map((it, i) => `<button class="poster" onclick="openItem(${i})"><div class="img" style="background-image:url('${img(it.images.poster || it.images.thumb)}')"></div><span class="t">${esc(it.name)}</span><span class="m">${it.year || ''} ${it.kind === 'series' ? '· TV' : it.duration ? '· ' + Math.round(it.duration / 60) + ' min' : ''}</span></button>`).join('') || '<p class="muted">Nothing here.</p>';
+  $('dItem').innerHTML = '<option value="">Pick a title from your library…</option>' + items.map((it, i) => `<option value="${i}">${esc(it.name)}${it.year ? ' (' + it.year + ')' : ''}</option>`).join('');
 }
+const libKind = () => (libs.find((l) => l.id === libId) || {}).kind;
 async function openItem(i) {
   current = items[i];
   $('dTitle').textContent = current.name; $('dOverview').textContent = current.overview || '';
@@ -218,35 +332,36 @@ async function openItem(i) {
   $('dArt').style.backgroundImage = `url('${img(current.images.poster || current.images.thumb)}')`;
   $('label').value = current.name.toUpperCase().replace(/[^A-Z0-9 ]/g, '').slice(0, 32);
   $('previewOut').innerHTML = ''; $('makeMsg').textContent = '';
+  opt.template = current.kind === 'series' ? S.template_tv : libKind() === 'homevideos' ? S.template_home : S.template_movie;
+  if (!templates.some((t) => t.id === opt.template)) opt.template = 'classic';
+  opt.disc_type = S.disc_type || 'dvd5'; opt.priority = S.priority || 'balanced';
+  renderPills();
   $('seasonWrap').hidden = current.kind !== 'series';
-  if (current.kind === 'series') {
-    const seasons = (await api(`/api/servers/${serverId}/items/${current.id}/children`).catch(() => [])).filter((s) => s.kind === 'season');
-    $('season').innerHTML = seasons.map((s) => `<option value="${s.index}">${esc(s.name)}${s.child_count ? ' · ' + s.child_count + ' episodes' : ''}</option>`).join('');
-  }
+  if (current.kind === 'series') $('season').innerHTML = await seasonOptions(current.id);
   location.hash = '#disc'; route();
 }
+async function seasonOptions(id) {
+  const seasons = (await api(`/api/servers/${serverId}/items/${id}/children`).catch(() => [])).filter((s) => s.kind === 'season');
+  return seasons.map((s) => `<option value="${s.index}">${esc(s.name)}${s.child_count ? ' · ' + s.child_count + ' episodes' : ''}</option>`).join('');
+}
 
-function setNested(obj, path, val) { const k = path.split('.'); let o = obj; k.slice(0, -1).forEach((p) => o = o[p] = o[p] || {}); o[k[k.length - 1]] = val; }
+// ---------- disc page
 function renderPills() {
   document.querySelectorAll('[data-opt]').forEach((el) => {
     const key = el.dataset.opt;
     const list = el.dataset.opts ? el.dataset.opts.split('|').map((x) => { const i = x.indexOf(':'); return [x.slice(0, i), x.slice(i + 1)]; })
-      : templates.map((t) => [t.id, t.id.replace('_', ' ').replace(/\b\w/g, (c) => c.toUpperCase())]);
+      : templates.map((t) => [t.id, (t.custom ? '★ ' : '') + t.name]);
     const cur = opt[key] ?? '';
-    el.innerHTML = list.map(([v, l]) => `<button type="button" data-v="${esc(v)}" class="${v === cur ? 'on' : ''}" aria-pressed="${v === cur}" aria-label="${esc(l)}">${l.startsWith('#') ? `<span class="swatch" style="background:${l}"></span>` : esc(l)}</button>`).join('');
-    el.querySelectorAll('button').forEach((b) => b.onclick = () => { opt[key] = b.dataset.v; if (key === 'template') dim = null; renderPills(); });
+    el.innerHTML = list.map(([v, l]) => `<button type="button" data-v="${esc(v)}" class="${v === cur ? 'on' : ''}" aria-pressed="${v === cur}">${esc(l)}</button>`).join('');
+    el.querySelectorAll('button').forEach((b) => b.onclick = () => { opt[key] = b.dataset.v; renderPills(); });
   });
   const t = templates.find((x) => x.id === opt.template);
   $('tplDesc').textContent = t ? t.description : '';
-  if (dim === null && t) $('dim').value = t.spec.background.dim;
-  $('dimVal').textContent = `· ${$('dim').value}%`;
 }
 function request(preview) {
-  const menu = {};
-  for (const [k, v] of Object.entries(opt)) if (k.startsWith('m.') && v !== '') setNested(menu, k.slice(2), v === 'true' ? true : v === 'false' ? false : v);
-  if (dim !== null) setNested(menu, 'background.dim', Number(dim));
   const body = { server_id: serverId, item_id: current.id, title: current.name, template: opt.template, disc_type: opt.disc_type,
-    priority: opt.priority, subtitles: opt.subtitles === 'true', label: $('label').value, menu, preview };
+    priority: opt.priority, subtitles: opt.subtitles === 'true', label: $('label').value, preview,
+    menu: { standard: S.standard || 'ntsc', behaviour: { on_insert: S.on_insert || 'menu', after_title: S.after_title || 'menu' } } };
   if (current.kind === 'series') body.season = Number($('season').value);
   return body;
 }
@@ -260,50 +375,194 @@ async function make(preview) {
   } catch (e) { $('makeMsg').textContent = e.message; }
 }
 
+// ---------- menu designer
+let dspec = null, dcontent = null, dpage = 'main', dTimer;
+const FONTS = ['Inter', 'Oswald', 'Bebas Neue', 'Playfair Display', 'Cinzel', 'Caveat', 'Fredoka', 'Press Start 2P', 'Special Elite'];
+const get = (o, p) => p.split('.').reduce((a, k) => a?.[k], o);
+const setp = (o, p, v) => { const k = p.split('.'); let x = o; k.slice(0, -1).forEach((q) => x = x[q] = x[q] || {}); x[k[k.length - 1]] = v; };
+function pills(path, list, swatch) {
+  const cur = get(dspec, path);
+  return `<div class="pills" data-dp="${path}">${list.map(([v, l]) => { const on = String(v) === String(cur);
+    return `<button type="button" data-v="${esc(v)}" class="${on ? 'on' : ''}" aria-pressed="${on}" aria-label="${esc(l)}">${swatch ? `<span class="swatch" style="background:${v}"></span>` : esc(l)}</button>`; }).join('')}</div>`;
+}
+const P = (pairs) => pairs.split('|').map((x) => { const i = x.indexOf(':'); return [x.slice(0, i), x.slice(i + 1)]; });
+function section(title, open, body) { return `<details ${open ? 'open' : ''}><summary>${title}</summary><div class="body">${body}</div></details>`; }
+function field(label, html) { return `<div><h3>${label}</h3>${html}</div>`; }
+function renderPanel() {
+  if (!dspec) return;
+  const open = [...document.querySelectorAll('#dPanel details')].map((d) => d.open);
+  const o = (i, d) => open.length ? open[i] : d;
+  const lab = (k, def) => `<input data-dt="buttons.labels.${k}" value="${esc(get(dspec, 'buttons.labels.' + k) || '')}" placeholder="${def}">`;
+  $('dPanel').innerHTML =
+    section('Background', o(0, true), field('SOURCE', pills('background.kind', P('art:Backdrop art|poster:Blurred poster|solid:Solid colour|motion:Motion clip'))) +
+      field(`DIM · ${dspec.background.dim}%`, `<input type="range" min="0" max="90" step="5" data-dr="background.dim" value="${dspec.background.dim}" aria-label="Dim">`) +
+      field(`BLUR · ${dspec.background.blur}`, `<input type="range" min="0" max="40" step="2" data-dr="background.blur" value="${dspec.background.blur}" aria-label="Blur">`) +
+      field('SOLID COLOUR', pills('background.color', P('#14171C:|#0E0E10:|#1B1440:|#EFE6D4:|#1E3A2F:|#3A1E1E:'), true)) +
+      field('VIGNETTE', pills('background.vignette', [[true, 'On'], [false, 'Off']]))) +
+    section('Title', o(1, false), field('SHOW', pills('text.use_logo', [[true, 'Logo art when available'], [false, 'Typed title']])) +
+      field('POSITION', pills('text.position', P('top_left:Top left|top_center:Top centre|center:Centre|bottom_left:Bottom left'))) +
+      field('SIZE', pills('text.size', P('s:S|m:M|l:L|xl:XL'))) + field('FONT', pills('text.font', FONTS.map((f) => [f, f]))) +
+      field('COLOUR', pills('text.color', P('#FFFFFF:|#FFF4C2:|#F5A524:|#FFD23F:|#3B2A1A:'), true)) +
+      field('ALSO SHOW', pills('text.show_subtitle', [[true, 'Subtitle line'], [false, 'No subtitle line']]) + '<div style="height:6px"></div>' +
+        pills('text.show_disc_number', [[true, '“Disc 1 of 3”'], [false, 'No disc number']]) + '<div style="height:6px"></div>' + pills('text.show_synopsis', [[true, 'Synopsis'], [false, 'No synopsis']])) +
+      field('YOUR OWN LINE', `<input data-dt="text.custom_line" value="${esc(dspec.text.custom_line || '')}" placeholder="e.g. Love, Mom & Dad" style="width:100%">`)) +
+    section('Buttons', o(2, false), field('HIGHLIGHT STYLE', pills('buttons.style', P('text:Colour change|underline:Underline|pill:Pill|box:Box|arrow:Arrow'))) +
+      field('LAYOUT', pills('buttons.layout', P('vertical:List|horizontal:Row'))) + field('ALIGN', pills('buttons.align', P('left:Left|center:Centre|right:Right'))) +
+      field('SIZE', pills('buttons.size', P('s:S|m:M|l:L|xl:XL'))) + field('FONT', pills('buttons.font', FONTS.map((f) => [f, f]))) +
+      field('NORMAL COLOUR', pills('buttons.color', P('#FFFFFF:|#E8D9B8:|#7CE3FF:|#3B2A1A:'), true)) +
+      field('HIGHLIGHT COLOUR', pills('buttons.highlight_color', P('#F5A524:|#FFFFFF:|#7CC4FF:|#FF5CA8:|#FFD23F:|#4CC46A:|#B4471F:'), true)) +
+      field('PRESSED COLOUR', pills('buttons.select_color', P('#FFFFFF:|#F5A524:|#9AA0AA:|#FF6B9A:'), true)) +
+      field('CAPITALS', pills('buttons.uppercase', [[false, 'As written'], [true, 'UPPERCASE']])) +
+      field('RENAME BUTTONS', `<div class="row">${lab('play_all', 'Play All')}${lab('play', 'Play')}${lab('episodes', 'Episodes')}${lab('scenes', 'Scene Selection')}${lab('setup', 'Audio & Subtitles')}</div>`)) +
+    section('Pages', o(3, false), field('EPISODE LIST', pills('pages.episodes', [[true, 'On'], [false, 'Off']])) +
+      field('EPISODE THUMBNAILS', pills('pages.episode_thumbnails', [[true, 'Thumbnails'], [false, 'Plain list']])) +
+      field('EPISODES PER PAGE', pills('pages.episodes_per_page', P('4:4|6:6|8:8|12:12'))) +
+      field('SCENE SELECTION', pills('pages.scenes', [[true, 'On'], [false, 'Off']])) + field('SCENES PER PAGE', pills('pages.scenes_per_page', P('4:4|6:6|8:8|12:12'))) +
+      field('AUDIO & SUBTITLES PAGE', pills('pages.setup', [[true, 'When there’s a choice'], [false, 'Never']]))) +
+    section('Music', o(4, false), field('SOURCE', pills('audio.kind', P('theme:Theme song|clip:Sound of the motion clip|none:Silent'))) +
+      field(`VOLUME · ${Math.round(dspec.audio.volume * 100)}%`, `<input type="range" min="0" max="1" step="0.05" data-dr="audio.volume" value="${dspec.audio.volume}" aria-label="Volume">`) +
+      field('LOOP LENGTH', pills('audio.length', P('15:15 s|30:30 s|60:60 s|90:90 s'))) + field('FADE', pills('audio.fade', [[true, 'Fade in and out'], [false, 'No fade']]))) +
+    section('Behaviour', o(5, false), field('WHEN THE DISC GOES IN', pills('behaviour.on_insert', P('menu:Show menu|play:Play|play_all:Play everything'))) +
+      field('WHEN AN EPISODE ENDS', pills('behaviour.after_title', P('menu:Back to menu|next:Next episode'))) +
+      field('IF NOBODY PRESSES ANYTHING', pills('behaviour.timeout', P('0:Stay on menu|30:Play all after 30 s|60:after 1 min|120:after 2 min')))) +
+    section('Format', o(6, false), field('SCREEN SHAPE', pills('aspect', [['16:9', 'Widescreen 16:9'], ['4:3', 'Classic 4:3']])) +
+      field('TV STANDARD', pills('standard', P('ntsc:NTSC|pal:PAL'))) + field('TV-SAFE AREA', pills('safe_area', [[true, 'Keep inside'], [false, 'Use full screen']]))) +
+    `<div class="card"><h3>SAVE AS A TEMPLATE</h3><div class="row"><input id="dName" placeholder="Name, e.g. Family Movies" style="flex:1"><button class="primary" onclick="saveDesign()">Save</button></div><p class="muted" id="dSaveMsg" style="margin:8px 0 0"></p></div>`;
+  $('dPanel').querySelectorAll('[data-dp]').forEach((el) => el.querySelectorAll('button').forEach((b) => b.onclick = () => {
+    const cur = get(dspec, el.dataset.dp); let v = b.dataset.v;
+    v = v === 'true' ? true : v === 'false' ? false : (typeof cur === 'number' ? Number(v) : v);
+    setp(dspec, el.dataset.dp, v); renderPanel(); redraw(); }));
+  $('dPanel').querySelectorAll('[data-dr]').forEach((r) => r.oninput = () => { setp(dspec, r.dataset.dr, Number(r.value)); r.closest('div').querySelector('h3').textContent = r.closest('div').querySelector('h3').textContent.replace(/·.*/, '· ' + (r.dataset.dr === 'audio.volume' ? Math.round(r.value * 100) + '%' : r.value + (r.dataset.dr.endsWith('dim') ? '%' : ''))); redraw(); });
+  $('dPanel').querySelectorAll('[data-dt]').forEach((t) => t.oninput = () => { setp(dspec, t.dataset.dt, t.value || (t.dataset.dt.startsWith('buttons.labels') ? undefined : null)); if (t.dataset.dt.startsWith('buttons.labels') && !t.value) delete dspec.buttons.labels[t.dataset.dt.split('.').pop()]; redraw(); });
+}
+function startFrom(id) { const t = templates.find((x) => x.id === id) || templates[0]; dspec = clone(t.spec); renderPanel(); redraw(); }
+async function loadDesignContent() {
+  const i = $('dItem').value; if (i === '') return;
+  const it = items[Number(i)];
+  $('dSeasonWrap').hidden = it.kind !== 'series';
+  if (it.kind === 'series' && !$('dSeason').options.length) $('dSeason').innerHTML = await seasonOptions(it.id);
+  $('dMsg').textContent = 'Getting artwork…';
+  try {
+    dcontent = await api('/api/design/content', { server_id: serverId, item_id: it.id, season: it.kind === 'series' ? Number($('dSeason').value || 1) : null });
+    $('dMsg').textContent = ''; redraw();
+  } catch (e) { $('dMsg').textContent = e.message; }
+}
+function redraw() { clearTimeout(dTimer); dTimer = setTimeout(drawNow, 250); }
+async function drawNow() {
+  if (!dspec || !dcontent) return;
+  try {
+    const pages = await api('/api/menu/pages', { spec: dspec, content: dcontent, page: 'main' });
+    if (!pages.some((p) => p.id === dpage)) dpage = 'main';
+    const name = (p) => p.kind === 'main' && p.id === 'main' ? 'Main menu' : p.kind === 'setup' ? 'Audio & subtitles' : (p.kind === 'episodes' ? 'Episodes' : 'Scenes') + (p.of > 1 ? ' ' + p.page : '');
+    $('dPages').innerHTML = pages.map((p) => `<button data-p="${p.id}" class="${p.id === dpage ? 'on' : ''}">${name(p)}</button>`).join('');
+    $('dPages').querySelectorAll('button').forEach((b) => b.onclick = () => { dpage = b.dataset.p; drawNow(); });
+    const blob = await api('/api/menu/preview', { spec: dspec, content: dcontent, page: dpage });
+    const old = $('dImg').src; $('dImg').src = URL.createObjectURL(blob); if (old.startsWith('blob:')) URL.revokeObjectURL(old);
+    $('dMsg').textContent = 'This is exactly what the disc will show; the first button is highlighted the way the remote shows it.';
+  } catch (e) { $('dMsg').textContent = e.message; }
+}
+async function saveDesign() {
+  const name = $('dName').value.trim(); if (!name) return $('dName').focus();
+  try { await api('/api/menu/templates', { name, spec: dspec }); $('dSaveMsg').textContent = `Saved. “${name}” is now in the template list on every disc and in Settings.`; await loadTemplates(); $('dBase').value = 'custom:' + name; }
+  catch (e) { $('dSaveMsg').textContent = e.message; }
+}
+async function loadTemplates() {
+  templates = await api('/api/menu/templates');
+  const opts = templates.map((t) => `<option value="${esc(t.id)}">${t.custom ? '★ ' : ''}${esc(t.name)}</option>`).join('');
+  const keep = $('dBase').value; $('dBase').innerHTML = opts; if (keep) $('dBase').value = keep;
+  document.querySelectorAll('.tplSel').forEach((s) => { s.innerHTML = opts; s.value = S[s.dataset.set] || ''; });
+  renderPills();
+}
+
+// ---------- queue
 const STATE = { queued: 'Queued', menus: 'Working', encoding: 'Encoding', authoring: 'Authoring', waiting_for_disc: 'Waiting for disc', burning: 'Burning', verifying: 'Verifying', done: 'Done', failed: 'Failed' };
 async function refresh() {
   const jobs = await api('/api/jobs').catch(() => []);
   const active = jobs.filter((j) => !['done', 'failed'].includes(j.state)).length;
   $('jobBadge').textContent = active; $('jobBadge').style.display = active ? 'flex' : 'none';
   $('jobs').innerHTML = jobs.map((j) => `<div class="job">
-      <div class="row" style="justify-content:space-between; align-items:center"><b>${esc(j.title)}</b><span class="muted">${STATE[j.state] || esc(j.state)}</span></div>
+      <div class="row" style="justify-content:space-between; align-items:center"><b>${esc(j.title)}${j.auto ? ' <span class="muted">· from your collection</span>' : ''}</b><span class="muted">${STATE[j.state] || esc(j.state)}</span></div>
       ${!['done', 'failed'].includes(j.state) ? `<div class="muted">${esc(j.stage)}</div><div class="bar"><div style="width:${Math.round(j.progress * 100)}%"></div></div>` : ''}
       ${j.error ? `<div class="err">${esc(j.error)}</div>` : ''}
       ${(j.discs || []).map((d) => d.previews ? `<div class="muted">${esc(d.name)} · ${d.titles} title(s)</div><div class="shots">${d.previews.map((p) => `<a href="${p}" target="_blank"><img src="${p}" loading="lazy" alt=""></a>`).join('')}</div>` : `<div class="muted">${esc(d.name)} ready</div>`).join('')}
     </div>`).join('') || '<p class="muted">Nothing yet.</p>';
   if (previewJob) {
     const j = jobs.find((x) => x.id === previewJob);
-    if (j && j.state === 'done') { previewJob = null; $('makeMsg').textContent = '';
-      const t = Date.now();
+    if (j && j.state === 'done') { previewJob = null; $('makeMsg').textContent = ''; const t = Date.now();
       $('previewOut').innerHTML = j.discs.map((d) => `<h3>${esc(d.name.toUpperCase())}</h3><div class="shots">${d.previews.map((p) => `<a href="${p}?t=${t}" target="_blank"><img src="${p}?t=${t}" alt=""></a>`).join('')}</div>`).join(''); }
     else if (j && j.state === 'failed') { previewJob = null; $('makeMsg').textContent = j.error; }
     else if (j) $('makeMsg').textContent = j.stage || 'Working…';
   }
   const isos = await api('/api/isos').catch(() => []);
-  $('isos').innerHTML = isos.map((i) => `<div class="line"><span>${esc(i.name)} <span class="muted">· ${i.gb} GB</span></span><button class="primary" onclick="burn('${esc(i.name)}')">Burn</button></div>`).join('') || '<p class="muted">None yet.</p>';
+  $('isos').innerHTML = isos.map((i) => `<div class="line"><span>${esc(i.name)} <span class="muted">· ${i.gb} GB</span></span><button class="primary small" onclick="burn('${esc(i.name)}')">Burn</button></div>`).join('') || '<p class="muted">None yet.</p>';
 }
 async function burn(iso) { try { await api('/api/burn', { iso }); refresh(); } catch (e) { alert(e.message); } }
 
+// ---------- settings
 const HELP = { plex: ['PLEX TOKEN', 'http://192.168.25.6:32400', 'In Plex Web: open any movie → ⋯ → Get Info → View XML. The token is the X-Plex-Token at the end of the address.'],
   jellyfin: ['API KEY', 'http://192.168.25.6:8096', 'In Jellyfin: Dashboard → API Keys → +, and name it DVD Maker.'],
   emby: ['API KEY', 'http://192.168.25.6:8096', 'In Emby: Settings → Advanced → API Keys → New API Key.'] };
 function kindHelp() { const h = HELP[$('srvKind').value]; $('tokLabel').textContent = h[0]; $('srvUrl').placeholder = h[1]; $('tokHelp').textContent = h[2]; }
 async function addServer() {
   $('srvErr').textContent = '';
-  try { await api('/api/servers', { kind: $('srvKind').value, url: $('srvUrl').value.trim(), token: $('srvToken').value.trim() }); $('srvUrl').value = $('srvToken').value = ''; await loadServers(); location.hash = '#library'; }
+  try { await api('/api/servers', { kind: $('srvKind').value, url: $('srvUrl').value.trim(), token: $('srvToken').value.trim() }); $('srvUrl').value = $('srvToken').value = ''; await loadServers(); S = await api('/api/settings'); }
   catch (e) { $('srvErr').textContent = e.message; }
 }
-async function removeServer(id) { await api(`/api/servers/${id}`, null, 'DELETE'); loadServers(); }
+async function removeServer(id) { await api(`/api/servers/${id}`, null, 'DELETE'); await loadServers(); S = await api('/api/settings'); }
+async function pingServer(id) { const el = $('ping-' + id); el.textContent = '· testing…'; try { const r = await api(`/api/servers/${id}/ping`); el.innerHTML = `<span class="good">· connected: ${esc(r.server)}</span>`; } catch (e) { el.innerHTML = `<span class="err">· ${esc(e.message)}</span>`; } }
+function renderMaps() {
+  $('maps').innerHTML = (S.path_mappings || []).map((m, i) => `<div class="row" style="margin-bottom:8px"><input value="${esc(m.server_prefix)}" placeholder="Path your server sees, e.g. /data/movies" oninput="S.path_mappings[${i}].server_prefix=this.value" style="flex:1 1 180px"><input value="${esc(m.local_prefix)}" placeholder="Path in DVD Maker, e.g. /media/Movies" oninput="S.path_mappings[${i}].local_prefix=this.value" style="flex:1 1 180px"><button class="small" onclick="S.path_mappings.splice(${i},1); renderMaps()">Remove</button></div>`).join('') || '<p class="muted" style="margin:0">None. DVD Maker finds files under /media on its own in most setups.</p>';
+}
+async function loadSettingsView() {
+  S = await api('/api/settings');
+  const drives = await api('/api/drives').catch(() => []);
+  $('driveSel').innerHTML = '<option value="">First drive found</option>' + drives.map((d) => `<option value="${d.device}">${esc((d.vendor + ' ' + d.model).trim() || d.device)} · ${d.device}</option>`).join('');
+  const hw = await api('/api/hardware').catch(() => ({ encoders: ['cpu'], notes: [] }));
+  const names = { qsv: 'Intel GPU', nvidia: 'NVIDIA + CPU', cpu: 'CPU only' };
+  $('encPills').dataset.opts = 'auto:Automatic|' + hw.encoders.map((e) => `${e}:${names[e] || e}`).join('|');
+  $('hwNotes').innerHTML = hw.notes.map((n) => `<p style="margin:0 0 6px">${esc(n)}</p>`).join('');
+  document.querySelectorAll('[data-set]').forEach((el) => { const v = S[el.dataset.set];
+    if (el.type === 'checkbox') el.checked = !!v; else el.value = Array.isArray(v) ? v.join(', ') : (v ?? ''); });
+  document.querySelectorAll('[data-setlist]').forEach((el) => el.checked = (S[el.dataset.setlist] || []).includes(el.value));
+  renderSetPills(); renderMaps(); loadTemplates();
+  const st = await api('/api/storage').catch(() => ({}));
+  $('storage').innerHTML = ['work', 'output'].map((k) => st[k] ? `<p style="margin:0 0 4px">${k === 'work' ? 'Working space' : 'Disc images'}: <b>${st[k].free_gb} GB free</b> of ${st[k].total_gb} GB <span class="muted">(${esc(st[k].path)})</span></p>` : '').join('') + `<p style="margin:0">${st.images || 0} disc image(s) kept.</p>`;
+}
+function renderSetPills() {
+  document.querySelectorAll('[data-setpill]').forEach((el) => {
+    const key = el.dataset.setpill, cur = String(S[key] ?? '');
+    el.innerHTML = el.dataset.opts.split('|').map((x) => { const i = x.indexOf(':'); const v = x.slice(0, i), l = x.slice(i + 1);
+      return `<button type="button" class="${v === cur ? 'on' : ''}" aria-pressed="${v === cur}" data-v="${esc(v)}">${esc(l)}</button>`; }).join('');
+    el.querySelectorAll('button').forEach((b) => b.onclick = () => { S[key] = key === 'burn_speed' ? Number(b.dataset.v) : b.dataset.v; renderSetPills(); });
+  });
+}
+async function saveSettings() {
+  document.querySelectorAll('[data-set]').forEach((el) => { const k = el.dataset.set;
+    if (el.type === 'checkbox') S[k] = el.checked;
+    else if ('list' in el.dataset) S[k] = el.value.split(/[,\s]+/).filter(Boolean);
+    else if ('num' in el.dataset) S[k] = Number(el.value);
+    else S[k] = el.value === '' ? null : el.value; });
+  S.notify_on = [...document.querySelectorAll('[data-setlist="notify_on"]')].filter((e) => e.checked).map((e) => e.value);
+  S.path_mappings = (S.path_mappings || []).filter((m) => m.server_prefix && m.local_prefix);
+  try { await api('/api/settings', S, 'PUT'); $('saveMsg').innerHTML = '<span class="good">Saved.</span>'; setTimeout(() => $('saveMsg').textContent = '', 3000); }
+  catch (e) { $('saveMsg').innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+}
+async function testNotify() { await saveSettings(); try { await api('/api/notify/test'); $('notifyMsg').innerHTML = '<span class="good">Sent. Check your phone.</span>'; } catch (e) { $('notifyMsg').innerHTML = `<span class="err">${esc(e.message)}</span>`; } }
+async function cleanNow(all) { if (all && !confirm('Delete every disc image?')) return; const r = await api('/api/storage/clean' + (all ? '?all_images=true' : '')); alert(`Removed ${r.removed_images} disc image(s) and leftover work files.`); loadSettingsView(); }
 
 async function init() {
+  let navOpen = true; try { navOpen = localStorage.getItem('navOpen') !== '0'; } catch (e) {}
+  setNav(mobile() ? false : navOpen);
+  S = await api('/api/settings').catch(() => ({}));
   window.onhashchange = route; route();
   $('srvKind').onchange = kindHelp; kindHelp();
   $('serverPick').onchange = () => { serverId = $('serverPick').value; loadLibs(); };
   $('search').oninput = () => { clearTimeout(searchTimer); searchTimer = setTimeout(loadItems, 400); };
-  $('dim').oninput = () => { dim = $('dim').value; $('dimVal').textContent = `· ${dim}%`; };
-  templates = await api('/api/menu/templates');
-  renderPills();
-  api('/api/hardware').then((hw) => { $('hwNotes').innerHTML = hw.notes.map((n) => `<p>${esc(n)}</p>`).join('') || '<p>Encoding on the CPU.</p>'; });
+  $('dItem').onchange = () => { $('dSeason').innerHTML = ''; loadDesignContent(); };
+  $('dSeason').onchange = loadDesignContent;
+  $('dBase').onchange = () => startFrom($('dBase').value);
+  await loadTemplates();
+  startFrom('classic');
   loadServers();
   stats(); setInterval(stats, 3000);
   refresh(); setInterval(refresh, 2000);

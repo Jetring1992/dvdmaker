@@ -13,7 +13,7 @@ from dvdmaker.encode.pulldown import is_film_rate
 from dvdmaker.encode.run import run_commands
 from dvdmaker.menu.author import MenuAuthor
 from dvdmaker.menu.spec import BackgroundKind, MenuSpec
-from dvdmaker.models import DiscContent, DiscType, TVStandard
+from dvdmaker.models import DiscContent, DiscType, Track, TVStandard
 from dvdmaker.plan import video_kbps
 from dvdmaker.probe import probe
 
@@ -22,8 +22,20 @@ LANGS = {"eng": "English", "en": "English", "spa": "Español", "es": "Español",
          "por": "Português", "pt": "Português", "jpn": "日本語", "ja": "日本語"}
 
 
-def _lang_label(code: str) -> str:
-    return LANGS.get((code or "").lower(), (code or "Subtitles").upper() if code and code != "und" else "Subtitles")
+def _lang_label(code: str, fallback: str = "Subtitles") -> str:
+    return LANGS.get((code or "").lower(), code.upper() if code and code != "und" else fallback)
+
+
+def _rank(lang: str, prefs: Optional[List[str]]) -> int:
+    """Position of a language in the preference list (2- and 3-letter codes match), else last."""
+    if not prefs:
+        return 0
+    lang = (lang or "").lower()
+    for i, p in enumerate(prefs):
+        p = p.lower().strip()
+        if lang == p or lang[:2] == p[:2] and LANGS.get(lang) == LANGS.get(p):
+            return i
+    return len(prefs)
 
 
 Progress = Callable[[str, float], None]  # (stage, 0..1)
@@ -32,7 +44,8 @@ Progress = Callable[[str, float], None]  # (stage, 0..1)
 def build_disc(content: DiscContent, spec: MenuSpec, workdir: str | Path, iso_path: str | Path,
                disc_type: DiscType = DiscType.DVD5, encoder: Optional[Encoder] = None,
                max_audio_tracks: int = 2, progress: Optional[Progress] = None,
-               keep_workdir: bool = False, label: Optional[str] = None, max_subtitles: int = 2) -> Path:
+               keep_workdir: bool = False, label: Optional[str] = None, max_subtitles: int = 2,
+               audio_langs: Optional[List[str]] = None, subtitle_langs: Optional[List[str]] = None) -> Path:
     work = Path(workdir)
     work.mkdir(parents=True, exist_ok=True)
     hw = detect()
@@ -47,14 +60,20 @@ def build_disc(content: DiscContent, spec: MenuSpec, workdir: str | Path, iso_pa
             t.chapters = [Chapter(start=c) for c in info.chapters]
     total = sum(t.duration for t in content.titles)
     n_audio = max(1, min(max_audio_tracks, min((len(i.audio) for i in infos), default=1)))
-    audio_kbps = sum(448 if (infos[0].audio[i].channels >= 6 if infos[0].audio else False) else 192
-                     for i in range(n_audio))
+    # preferred languages first, then the file's own order
+    first = infos[0].audio if infos else []
+    order = sorted(range(len(first)), key=lambda a: (_rank(first[a].lang, audio_langs), a))[:n_audio] or [0]
+    n_audio = len(order)
+    audio_kbps = sum(448 if (first and first[a].channels >= 6) else 192 for a in order)
+    content.audio_tracks = [Track(lang=first[a].lang, label=_lang_label(first[a].lang, "Audio")
+                                  + (" 5.1" if first[a].channels >= 6 else "")) for a in order] if first else content.audio_tracks
     kbps = video_kbps(total, disc_type, audio_kbps + 30)
 
     # subtitles: the first title's usable tracks, in order (same streams on every title)
     from dvdmaker.authoring.subtitles import add_subtitles, usable
-    from dvdmaker.models import Track
-    sub_tracks = usable(infos[0].subtitles)[:max_subtitles] if infos and max_subtitles else []
+    sub_tracks = sorted(usable(infos[0].subtitles), key=lambda x: (_rank(x.lang, subtitle_langs), x.forced, x.index)) \
+        if infos and max_subtitles else []
+    sub_tracks = sub_tracks[:max_subtitles]
     content.subtitle_tracks = [Track(lang=s.lang, label=_lang_label(s.lang) + (" (forced)" if s.forced else ""))
                                for s in sub_tracks]
 
@@ -64,7 +83,7 @@ def build_disc(content: DiscContent, spec: MenuSpec, workdir: str | Path, iso_pa
         tdir.mkdir(exist_ok=True)
         job = EncodeJob(
             source=t.source, standard=spec.standard, aspect=spec.aspect, video_kbps=kbps,
-            audio=[AudioOut(a, channels=info.audio[a].channels if a < len(info.audio) else 2) for a in range(n_audio)],
+            audio=[AudioOut(a, channels=info.audio[a].channels if a < len(info.audio) else 2) for a in order],
             src_dar=info.dar, hdr=info.hdr, film=spec.standard == TVStandard.NTSC and is_film_rate(info.fps),
             encoder=enc, intel_device=hw.intel_device,
         )

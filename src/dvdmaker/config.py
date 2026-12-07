@@ -28,16 +28,51 @@ class ServerConfig(BaseModel):
 class Settings(BaseModel):
     servers: List[ServerConfig] = Field(default_factory=list)
     path_mappings: List[PathMapping] = Field(default_factory=list)
+    # drive & burning
     drive: Optional[str] = None
     burn_speed: int = 4
     verify: bool = True
     eject: bool = True
+    booktype_dvdrom: bool = True
+    # encoding
     encoder: str = "auto"  # auto | qsv | nvidia | cpu
+    max_audio: int = 2
+    audio_langs: List[str] = Field(default_factory=lambda: ["eng"])
+    subtitle_langs: List[str] = Field(default_factory=lambda: ["eng"])
+    max_subtitles: int = 2
+    # disc defaults
     standard: str = "ntsc"
+    disc_type: str = "dvd5"
+    priority: str = "balanced"
+    template_movie: str = "cinematic"
+    template_tv: str = "episode_grid"
+    template_home: str = "scrapbook"
+    on_insert: str = "menu"
+    after_title: str = "menu"
+    # automation
+    watch_enabled: bool = False
     watch_collection: Optional[str] = "To Burn"
     tag_after_burn: Optional[str] = "Burned to DVD"
+    auto_burn: bool = False
+    # notifications
     apprise_url: Optional[str] = None
+    notify_on: List[str] = Field(default_factory=lambda: ["insert", "done", "failed"])
+    # storage
     keep_images_days: int = 7
+
+
+def templates_file() -> Path:
+    return CONFIG_DIR / "templates.json"
+
+
+def load_templates() -> dict:
+    f = templates_file()
+    return json.loads(f.read_text()) if f.exists() else {}
+
+
+def save_templates(t: dict) -> None:
+    CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+    templates_file().write_text(json.dumps(t, indent=2))
 
 
 def load() -> Settings:

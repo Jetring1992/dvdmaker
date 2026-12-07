@@ -14,7 +14,7 @@ from fastapi.responses import HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from dvdmaker import burn, config
+from dvdmaker import burn, config, notify
 from dvdmaker.encode.hardware import detect
 from dvdmaker.media.jellyfin import JellyfinServer
 from dvdmaker.media.plex import PlexServer
@@ -129,10 +129,56 @@ def make_plan(req: PlanRequest):
     return plan(req.durations, req.disc_type, req.priority, req.audio_kbps)
 
 
+def resolve_spec(template: str, overrides: Optional[dict] = None) -> MenuSpec:
+    """A built-in template name, or 'custom:<name>' for one saved in the Menu Designer."""
+    overrides = overrides or {}
+    if template.startswith("custom:"):
+        saved = config.load_templates().get(template[7:])
+        if saved is None:
+            raise HTTPException(404, f"no saved template called {template[7:]}")
+        base = MenuSpec.model_validate(saved)
+        data = base.model_dump()
+        for k, v in overrides.items():
+            if isinstance(v, dict) and isinstance(data.get(k), dict):
+                data[k].update(v)
+            else:
+                data[k] = v
+        return MenuSpec.model_validate(data)
+    return MenuSpec.from_template(template, **overrides)
+
+
 @app.get("/api/menu/templates")
 def templates():
-    return [{"id": t.value, "description": DESCRIPTIONS[t], "spec": MenuSpec.from_template(t).model_dump()}
-            for t in Template]
+    out = [{"id": t.value, "name": t.value.replace("_", " ").title(), "description": DESCRIPTIONS[t],
+            "spec": MenuSpec.from_template(t).model_dump(), "custom": False} for t in Template]
+    for name, spec in config.load_templates().items():
+        out.append({"id": f"custom:{name}", "name": name, "description": "Your saved design",
+                    "spec": MenuSpec.model_validate(spec).model_dump(), "custom": True})
+    return out
+
+
+class SaveTemplate(BaseModel):
+    name: str
+    spec: MenuSpec
+
+
+@app.post("/api/menu/templates")
+def save_template(req: SaveTemplate):
+    name = req.name.strip()[:40]
+    if not name:
+        raise HTTPException(400, "give the template a name")
+    t = config.load_templates()
+    t[name] = req.spec.model_dump(mode="json")
+    config.save_templates(t)
+    return {"id": f"custom:{name}"}
+
+
+@app.delete("/api/menu/templates/{name}")
+def delete_template(name: str):
+    t = config.load_templates()
+    t.pop(name, None)
+    config.save_templates(t)
+    return {"ok": True}
 
 
 @app.get("/api/menu/fonts")
@@ -184,6 +230,9 @@ class Job(BaseModel):
     error: Optional[str] = None
     created: float = 0.0
     discs: List[dict] = []
+    server_id: Optional[str] = None
+    item_id: Optional[str] = None
+    auto: bool = False
 
 
 _jobs: Dict[str, Job] = {}
@@ -236,6 +285,8 @@ def burn_job(job_id: str):
     def run():
         try:
             job.state = "burning"
+            if s.booktype_dvdrom and "+R" in burn.media(device).kind:
+                burn.set_booktype_dvdrom(device)
             burn.burn(device, job.iso, s.burn_speed, progress=lambda f, sp: setattr(job, "progress", f))
             if s.verify:
                 job.state = "verifying"
@@ -244,8 +295,18 @@ def burn_job(job_id: str):
             if s.eject:
                 burn.eject(device)
             job.state = "done"
+            notify.send("done", "Disc burned", f"{job.title} is burned and verified.")
+            if s.tag_after_burn and job.server_id and job.item_id:
+                import asyncio
+                srv = next((x for x in s.servers if x.id == job.server_id), None)
+                if srv:
+                    try:
+                        asyncio.run(_client(srv).tag(job.item_id, s.tag_after_burn))
+                    except Exception:
+                        pass
         except Exception as e:
             job.state, job.error = "failed", str(e)[-2000:]
+            notify.send("failed", "Burn failed", f"{job.title}: {job.error[-300:]}")
 
     threading.Thread(target=run, daemon=True).start()
     return job
@@ -330,7 +391,7 @@ def _run_make(job: Job, req: MakeRequest):
             return [await movie_content(server, it.id, folder, s.path_mappings)]
 
         contents = asyncio.run(gather())
-        spec = MenuSpec.from_template(req.template, **req.menu)
+        spec = resolve_spec(req.template, req.menu)
         job.discs = []
         for c in contents:
             name = _slug(f"{c.title} {c.subtitle or c.year or ''} d{c.disc_index}")
@@ -354,18 +415,41 @@ def _run_make(job: Job, req: MakeRequest):
             label = (req.label or "").strip() or None
             if label and len(contents) > 1:
                 label = f"{label} {c.disc_index}"
+            from dvdmaker.encode.hardware import Encoder
             build_disc(c, spec, config.WORK_DIR / name, iso, req.disc_type, progress=progress, label=label,
-                       max_subtitles=2 if req.subtitles else 0)
+                       encoder=None if s.encoder == "auto" else Encoder(s.encoder),
+                       max_audio_tracks=s.max_audio, audio_langs=s.audio_langs,
+                       max_subtitles=s.max_subtitles if req.subtitles else 0, subtitle_langs=s.subtitle_langs)
             job.discs.append({"name": f"Disc {c.disc_index} of {c.disc_count}", "iso": str(iso), "titles": len(c.titles)})
             job.iso = str(iso)
         job.state, job.stage, job.progress = "done", "Ready", 1.0
+        if not req.preview:
+            notify.send("insert", "Disc image ready", f"{job.title}: put a blank disc in the drive and press Burn.")
+            if s.auto_burn:
+                _auto_burn(job)
     except Exception as e:
         job.state, job.error = "failed", str(e)[-1500:]
+        if not req.preview:
+            notify.send("failed", "Disc build failed", f"{job.title}: {job.error[-300:]}")
+
+
+def _auto_burn(job: Job):
+    """Wait (up to 6 h) for a blank disc, then burn."""
+    s = config.load()
+    device = s.drive or (burn.drives()[0].device if burn.drives() else None)
+    if not device:
+        return
+    job.state, job.stage = "waiting_for_disc", "Waiting for a blank disc"
+    for _ in range(6 * 60 * 6):
+        if burn.media(device).blank:
+            burn_job(job.id)
+            return
+        time.sleep(10)
 
 
 @app.post("/api/make", response_model=Job)
 def make(req: MakeRequest):
-    job = Job(id=uuid.uuid4().hex[:10], created=time.time(),
+    job = Job(id=uuid.uuid4().hex[:10], created=time.time(), server_id=req.server_id, item_id=req.item_id,
               title=(req.label or req.title or "Disc") + (f" · Season {req.season}" if req.season is not None else "") +
               (" · menu preview" if req.preview else ""))
     with _lock:
@@ -455,3 +539,139 @@ def stats():
         except Exception:
             pass
     return out
+
+
+# ---------------------------------------------------------------- menu designer
+
+
+class DesignLoad(BaseModel):
+    server_id: Optional[str] = None
+    item_id: str
+    season: Optional[int] = None
+
+
+_design_cache: Dict[str, DiscContent] = {}
+
+
+@app.post("/api/design/content", response_model=DiscContent)
+async def design_content(req: DesignLoad):
+    """Download a title's artwork once, for previewing designs with it."""
+    from dvdmaker.media.content import movie_content, season_contents
+
+    key = f"{req.server_id}:{req.item_id}:{req.season}"
+    if key in _design_cache:
+        return _design_cache[key]
+    s = config.load()
+    srv = next((x for x in s.servers if x.id == req.server_id), s.servers[0] if s.servers else None)
+    if not srv:
+        raise HTTPException(400, "connect a media server first")
+    server = _client(srv)
+    it = await server.item(req.item_id)
+    folder = config.WORK_DIR / "art" / _slug(f"{it.name}-{it.year or ''}-{req.season or ''}")
+    try:
+        if it.kind == "series":
+            contents, _ = await season_contents(server, it.id, req.season if req.season is not None else 1, folder,
+                                                s.path_mappings)
+            c = contents[0]
+        else:
+            c = await movie_content(server, it.id, folder, s.path_mappings)
+    except FileNotFoundError as e:
+        raise HTTPException(404, str(e))
+    if len(c.audio_tracks) < 2 and not c.subtitle_tracks:
+        from dvdmaker.models import Track
+        c.subtitle_tracks = [Track(lang="en", label="English")]  # so the Audio & Subtitles page can be previewed
+    _design_cache[key] = c
+    return c
+
+
+# ---------------------------------------------------------------- storage
+
+
+@app.get("/api/storage")
+def storage():
+    import shutil as sh
+
+    out = {}
+    for name, path in (("work", config.WORK_DIR), ("output", config.OUTPUT_DIR)):
+        try:
+            u = sh.disk_usage(path)
+            out[name] = {"path": str(path), "free_gb": round(u.free / 1e9, 1), "total_gb": round(u.total / 1e9, 1)}
+        except OSError:
+            out[name] = None
+    out["images"] = len(list(config.OUTPUT_DIR.glob("*.iso")))
+    return out
+
+
+@app.post("/api/storage/clean")
+def clean(all_images: bool = False):
+    import shutil as sh
+
+    keep = config.load().keep_images_days * 86400
+    removed = 0
+    for iso in config.OUTPUT_DIR.glob("*.iso"):
+        if all_images or time.time() - iso.stat().st_mtime > keep:
+            iso.unlink(missing_ok=True)
+            removed += 1
+    busy = {j.id for j in _jobs.values() if j.state not in ("done", "failed")}
+    if not busy:
+        for d in config.WORK_DIR.iterdir() if config.WORK_DIR.exists() else []:
+            if d.is_dir() and d.name != "art":
+                sh.rmtree(d, ignore_errors=True)
+    return {"removed_images": removed}
+
+
+@app.post("/api/notify/test")
+def notify_test():
+    s = config.load()
+    if not s.apprise_url:
+        raise HTTPException(400, "add a notification URL first")
+    old = s.notify_on
+    ok = notify.send(old[0] if old else "done", "DVD Maker", "Test notification: it works.")
+    if not ok:
+        raise HTTPException(400, "sending failed; check the URL")
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------- automation
+
+
+_seen_file = config.CONFIG_DIR / "watched.json"
+
+
+def _watch_loop():
+    import asyncio
+    import json as js
+
+    while True:
+        time.sleep(120)
+        try:
+            s = config.load()
+            if s.keep_images_days:
+                clean()
+            if not (s.watch_enabled and s.watch_collection and s.servers):
+                continue
+            seen = set(js.loads(_seen_file.read_text())) if _seen_file.exists() else set()
+            for srv in s.servers:
+                items = asyncio.run(_client(srv).collection_items(s.watch_collection))
+                for it in items:
+                    key = f"{srv.id}:{it.id}"
+                    if key in seen or it.kind not in ("movie", "video", "season"):
+                        continue
+                    seen.add(key)
+                    req = MakeRequest(server_id=srv.id, title=it.parent_name or it.name,
+                                      item_id=it.parent_id if it.kind == "season" else it.id,
+                                      season=it.index if it.kind == "season" else None,
+                                      template=s.template_tv if it.kind == "season" else s.template_movie,
+                                      disc_type=DiscType(s.disc_type), priority=Priority(s.priority),
+                                      menu={"standard": s.standard,
+                                            "behaviour": {"on_insert": s.on_insert, "after_title": s.after_title}})
+                    job = make(req)
+                    job.auto = True
+            _seen_file.write_text(js.dumps(sorted(seen)))
+        except Exception:
+            pass
+
+
+@app.on_event("startup")
+def _start_background():
+    threading.Thread(target=_watch_loop, daemon=True).start()

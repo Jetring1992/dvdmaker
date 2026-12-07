@@ -68,7 +68,7 @@ def media(device: str) -> MediaInfo:
 
 
 def burn_command(device: str, iso: str, speed: int = 4, layer_break: Optional[int] = None) -> List[str]:
-    cmd = ["growisofs", "-dvd-compat", f"-speed={speed}"]
+    cmd = ["growisofs", "-dvd-compat"] + ([f"-speed={speed}"] if speed else [])  # 0 = drive's maximum
     if layer_break:
         cmd.append(f"-use-the-force-luke=break:{layer_break}")
     return cmd + ["-Z", f"{device}={iso}"]
