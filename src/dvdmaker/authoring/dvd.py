@@ -71,7 +71,7 @@ def build_video_ts(author: MenuAuthor, menus: List[MenuFile], titles: List[str],
 
 
 def make_iso(video_ts_parent: str | Path, iso: str | Path, label: str) -> Path:
-    label = "".join(ch for ch in label.upper().replace(" ", "_") if ch.isalnum() or ch == "_")[:32] or "DVD_VIDEO"
+    label = "".join(ch for ch in label.upper().replace(" ", "_").replace("-", "_") if ch.isalnum() or ch == "_")[:32] or "DVD_VIDEO"
     # genisoimage's -dvd-video orders and pads the VIDEO_TS files the way players expect
     tool = shutil.which("genisoimage") or shutil.which("mkisofs")
     if not tool:

@@ -28,6 +28,7 @@ class ServerConfig(BaseModel):
 class Settings(BaseModel):
     servers: List[ServerConfig] = Field(default_factory=list)
     path_mappings: List[PathMapping] = Field(default_factory=list)
+    hidden_libraries: List[str] = Field(default_factory=list)  # "server_id:library_id" left out of the Library page
     # drive & burning
     drive: Optional[str] = None
     burn_speed: int = 4

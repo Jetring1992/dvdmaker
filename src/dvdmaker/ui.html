@@ -86,8 +86,9 @@
 <div class="app">
 <nav aria-label="Main">
   <a href="#library" data-nav="library"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 5h4v14H4zM10 5h4v14h-4zM16 6l3.5-1 3 13.5-3.5 1z"/></svg>Library</a>
+  <a href="#planner" data-nav="planner"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="4" width="7" height="16" rx="1"/><rect x="14" y="4" width="7" height="16" rx="1"/></svg>Disc Planner <span class="badge" id="mixBadge"></span></a>
   <a href="#designer" data-nav="designer"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 5h18v12H3zM8 21h8M12 17v4M7 9h6M7 12h4"/></svg>Menu Designer</a>
-  <a href="#queue" data-nav="queue"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2"/></svg>Burn queue <span class="badge" id="jobBadge"></span></a>
+  <a href="#queue" data-nav="queue"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2"/></svg>Queue <span class="badge" id="jobBadge"></span></a>
   <a href="#settings" data-nav="settings"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg>Settings</a>
 </nav>
 <main>
@@ -137,10 +138,42 @@
       <p class="muted">Want something different? Design it in the <a href="#designer" style="color:var(--accent)">Menu Designer</a> and save it; it shows up here.</p>
       <div class="row" style="margin-top:12px">
         <button onclick="make(true)">Preview menus</button>
-        <button class="primary" onclick="make(false)">Build disc</button>
+        <button class="primary" onclick="planFromItem()">Plan discs →</button>
         <span class="muted" id="makeMsg"></span>
       </div>
       <div id="previewOut" style="margin-top:16px"></div>
+    </div>
+    <div class="card" style="margin-top:18px">
+      <h2>Add to a mix disc</h2>
+      <p class="muted" style="margin-top:0">Collect episodes from different shows (or movies) and put them on one disc together.</p>
+      <div id="epPick"></div>
+      <div class="row" style="margin-top:10px"><button onclick="addToMix()">Add selected to mix</button><span class="muted" id="mixMsg"></span></div>
+    </div>
+  </section>
+
+  <!-- PLANNER -->
+  <section data-view="planner">
+    <div class="card" id="planEmpty"><p class="muted" style="margin:0">Nothing planned yet. Open a movie or show in the <a href="#library" style="color:var(--accent)">Library</a> and press <b>Plan discs</b>, or add episodes to a mix.</p></div>
+    <div id="planBox" hidden>
+      <div class="card">
+        <div class="row" style="justify-content:space-between">
+          <div class="row">
+            <label style="flex:1 1 260px">TITLE ON THE MENU<input id="pTitle"></label>
+            <label style="flex:0 1 140px">DISCS<span class="row" style="gap:6px"><button class="small" onclick="setDiscCount(-1)" aria-label="Fewer discs">−</button><b id="pCount" style="min-width:24px; text-align:center"></b><button class="small" onclick="setDiscCount(1)" aria-label="More discs">+</button></span></label>
+          </div>
+          <div class="row">
+            <button class="small" onclick="balance()">Balance evenly</button>
+            <button class="small" id="mixSwitch" onclick="openMix()" hidden>Open mix</button>
+          </div>
+        </div>
+        <div class="opts" style="margin-top:14px">
+          <div><h3>DISC TYPE</h3><div class="pills" data-opt="disc_type" data-opts="dvd5:DVD-5 · 4.7 GB|dvd9:DVD-9 · 8.5 GB"></div></div>
+          <div><h3>SUBTITLES</h3><div class="pills" data-opt="subtitles" data-opts="true:Include|false:None"></div></div>
+          <div><h3>MENU</h3><select id="pTemplate" class="tplSel2" style="width:100%"></select></div>
+        </div>
+      </div>
+      <div class="opts" id="pDiscs" style="margin-top:18px; grid-template-columns:repeat(auto-fill, minmax(320px, 1fr))"></div>
+      <div class="savebar" style="margin-top:12px"><span class="muted" id="pMsg"></span><button class="primary" id="pBuild" onclick="buildPlan()">Build discs</button></div>
     </div>
   </section>
 
@@ -165,7 +198,7 @@
 
   <!-- QUEUE -->
   <section data-view="queue">
-    <div class="card"><h2>Jobs</h2><div id="jobs"><p class="muted">Nothing yet.</p></div></div>
+    <div class="card"><h2>Encoding &amp; burning</h2><div id="jobs"><p class="muted">Nothing yet.</p></div></div>
     <div class="card" style="margin-top:18px">
       <h2>Disc images</h2>
       <p class="muted">Put a blank disc in the drive, then press Burn. Every disc is read back and checked, then ejected.</p>
@@ -186,6 +219,8 @@
           <button class="primary" onclick="addServer()">Connect</button>
         </div>
         <p class="muted" id="tokHelp"></p><p class="err" id="srvErr"></p>
+        <h3>LIBRARIES TO SHOW</h3>
+        <div id="libVis" class="muted">Loading…</div>
         <h3>PATH MAPPINGS <span style="font-weight:400; letter-spacing:0">· only if a file can't be found</span></h3>
         <div id="maps"></div>
         <div><button class="small" onclick="S.path_mappings.push({server_prefix:'', local_prefix:'/media'}); renderMaps()">Add mapping</button></div>
@@ -245,6 +280,12 @@
       </div>
 
       <div class="card">
+        <h2>Tasks</h2>
+        <p class="muted" style="margin:0">Background work: menu previews and artwork downloads.</p>
+        <div id="tasks"><p class="muted">Nothing yet.</p></div>
+      </div>
+
+      <div class="card">
         <h2>Storage</h2>
         <div id="storage" class="muted"></div>
         <label>KEEP DISC IMAGES FOR (DAYS)<input type="number" min="0" data-set="keep_images_days" data-num></label>
@@ -276,7 +317,7 @@ function setNav(open) { document.body.classList.toggle('nav-closed', !open); $('
 function mobile() { return matchMedia('(max-width: 820px)').matches; }
 $('menuBtn').onclick = () => setNav(document.body.classList.contains('nav-closed'));
 $('scrim').onclick = () => setNav(false);
-const TITLES = { library: 'Library', disc: 'Make a disc', designer: 'Menu Designer', queue: 'Burn queue', settings: 'Settings' };
+const TITLES = { planner: 'Disc Planner', library: 'Library', disc: 'Make a disc', designer: 'Menu Designer', queue: 'Queue', settings: 'Settings' };
 function route() {
   let v = (location.hash || '#library').slice(1);
   if (v === 'disc' && !current) v = 'library';
@@ -285,6 +326,7 @@ function route() {
   $('viewTitle').textContent = TITLES[v] || 'DVD Maker';
   if (mobile()) setNav(false);
   if (v === 'settings') loadSettingsView();
+  if (v === 'planner') renderPlan();
 }
 
 // ---------- status bar
@@ -310,7 +352,7 @@ async function loadServers() {
 }
 async function loadLibs() {
   libs = (await api(`/api/servers/${serverId}/libraries`).catch((e) => { $('items').innerHTML = `<p class="err">${esc(e.message)}</p>`; return []; }))
-    .filter((l) => ['movies', 'tvshows', 'homevideos', 'mixed'].includes(l.kind));
+    .filter((l) => ['movies', 'tvshows', 'homevideos', 'mixed'].includes(l.kind) && !(S.hidden_libraries || []).includes(serverId + ':' + l.id));
   libId = libs[0]?.id;
   $('libTabs').innerHTML = libs.map((l) => `<button data-lib="${l.id}" class="${l.id === libId ? 'on' : ''}">${esc(l.name)}</button>`).join('');
   $('libTabs').querySelectorAll('button').forEach((b) => b.onclick = () => { libId = b.dataset.lib; $('libTabs').querySelectorAll('button').forEach((x) => x.classList.toggle('on', x === b)); loadItems(); });
@@ -337,7 +379,8 @@ async function openItem(i) {
   opt.disc_type = S.disc_type || 'dvd5'; opt.priority = S.priority || 'balanced';
   renderPills();
   $('seasonWrap').hidden = current.kind !== 'series';
-  if (current.kind === 'series') $('season').innerHTML = await seasonOptions(current.id);
+  if (current.kind === 'series') { $('season').innerHTML = await seasonOptions(current.id); $('season').onchange = loadEpisodes; }
+  loadEpisodes();
   location.hash = '#disc'; route();
 }
 async function seasonOptions(id) {
@@ -373,6 +416,113 @@ async function make(preview) {
     else location.hash = '#queue';
     refresh();
   } catch (e) { $('makeMsg').textContent = e.message; }
+}
+
+// ---------- planner
+let plan = null, mix = [];
+try { mix = JSON.parse(localStorage.getItem('mix') || '[]'); } catch (e) {}
+const pad = (n) => String(n ?? 0).padStart(2, '0');
+const tidy = (t) => (t || '').replace(/[^A-Za-z0-9]/g, '');
+function saveMix() { try { localStorage.setItem('mix', JSON.stringify(mix)); } catch (e) {} $('mixBadge').textContent = mix.length; $('mixBadge').style.display = mix.length ? 'flex' : 'none'; }
+let pickEntries = [];
+async function loadEpisodes() {
+  $('epPick').innerHTML = '<p class="muted">Loading…</p>';
+  try {
+    const r = await api('/api/plan/item', { server_id: serverId, item_id: current.id, season: current.kind === 'series' ? Number($('season').value) : null });
+    pickEntries = r.entries;
+    $('epPick').innerHTML = r.entries.map((e, i) => `<label class="check"><input type="checkbox" data-ep="${i}">${e.number != null ? 'E' + pad(e.number) + ' · ' : ''}${esc(e.name)} <span class="muted">· ${Math.round(e.duration / 60)} min</span></label>`).join('');
+  } catch (e) { $('epPick').innerHTML = `<p class="err">${esc(e.message)}</p>`; }
+}
+function addToMix() {
+  const picked = [...document.querySelectorAll('[data-ep]:checked')].map((c) => pickEntries[Number(c.dataset.ep)]);
+  if (!picked.length) { $('mixMsg').textContent = 'Tick what you want first.'; return; }
+  for (const e of picked) if (!mix.some((m) => m.id === e.id && m.server_id === e.server_id)) mix.push(e);
+  saveMix(); document.querySelectorAll('[data-ep]:checked').forEach((c) => c.checked = false);
+  $('mixMsg').innerHTML = `Added. The mix has ${mix.length} title(s). <a href="#planner" onclick="openMix()" style="color:var(--accent)">Plan the mix →</a>`;
+}
+async function planFromItem() {
+  $('makeMsg').textContent = 'Planning…';
+  try {
+    const r = await api('/api/plan/item', { server_id: serverId, item_id: current.id, season: current.kind === 'series' ? Number($('season').value) : null, disc_type: opt.disc_type, priority: opt.priority });
+    plan = { kind: r.kind, title: r.title, subtitle: r.subtitle, entries: r.entries, order: r.entries.map((_, i) => i), sizes: r.discs.map((d) => d.length), labels: [] };
+    $('makeMsg').textContent = ''; $('pTemplate').value = opt.template; location.hash = '#planner';
+  } catch (e) { $('makeMsg').textContent = e.message; }
+}
+function openMix() {
+  if (!mix.length) { alert('The mix is empty. Add episodes from a show’s page.'); return; }
+  plan = { kind: 'mix', title: 'Mix', subtitle: null, entries: mix.slice(), order: mix.map((_, i) => i), sizes: [], labels: [] };
+  plan.sizes = split(plan.order.map((i) => plan.entries[i].duration || 2700), Math.max(1, Math.ceil(totalMin(plan) / 200)));
+  location.hash = '#planner'; renderPlan();
+}
+function totalMin(p) { return p.entries.reduce((a, e) => a + (e.duration || 2700) / 60, 0); }
+function split(durs, k) {  // contiguous groups, as even as possible by runtime
+  k = Math.max(1, Math.min(k, durs.length));
+  let lo = Math.max(...durs), hi = durs.reduce((a, b) => a + b, 0);
+  const groups = (lim) => { const out = []; let n = 0, acc = 0; for (const d of durs) { if (n && acc + d > lim) { out.push(n); n = 0; acc = 0; } n++; acc += d; } out.push(n); return out; };
+  for (let i = 0; i < 50; i++) { const mid = (lo + hi) / 2; if (groups(mid).length <= k) hi = mid; else lo = mid; }
+  const g = groups(hi); while (g.length < k) { const i = g.indexOf(Math.max(...g)); if (g[i] < 2) break; g.splice(i, 1, Math.floor(g[i] / 2), Math.ceil(g[i] / 2)); } return g;
+}
+function discGroups() { const out = []; let at = 0; for (const n of plan.sizes) { out.push(plan.order.slice(at, at + n)); at += n; } return out; }
+function defaultLabel(group, d) {
+  const es = group.map((i) => plan.entries[i]);
+  if (plan.kind === 'season') { const ns = es.map((e) => e.number ?? 0), lo = Math.min(...ns), hi = Math.max(...ns);
+    return `${tidy(plan.title)}S${pad(es[0].season)}E${pad(lo)}${hi !== lo ? '-' + pad(hi) : ''}`; }
+  if (plan.kind === 'movie') return tidy(plan.title);
+  return `${tidy($('pTitle').value || plan.title)}${plan.sizes.length > 1 ? d + 1 : ''}`;
+}
+function quality(mins) {
+  const usable = (opt.disc_type === 'dvd9' ? 7850 : 4300) * 8 * 0.96, k = Math.min(8000, usable * 1000 / (mins * 60) - 508);
+  return k >= 5000 ? ['Excellent', 'good'] : k >= 3500 ? ['Great', 'good'] : k >= 2500 ? ['Good', 'muted'] : k >= 1500 ? ['Fair', 'err'] : ['Too long', 'err'];
+}
+function renderPlan() {
+  $('planEmpty').hidden = !!plan; $('planBox').hidden = !plan; $('mixSwitch').hidden = !mix.length || (plan && plan.kind === 'mix');
+  if (!plan) return;
+  if (document.activeElement !== $('pTitle')) $('pTitle').value = plan.title;
+  $('pCount').textContent = plan.sizes.length;
+  const groups = discGroups();
+  $('pDiscs').innerHTML = groups.map((g, d) => {
+    const mins = g.reduce((a, i) => a + (plan.entries[i].duration || 2700) / 60, 0), q = quality(mins);
+    const label = plan.labels[d] ?? defaultLabel(g, d);
+    return `<div class="card"><div class="row" style="justify-content:space-between; align-items:center"><b>Disc ${d + 1} of ${groups.length}</b><span class="${q[1]}">${Math.round(mins)} min · ${q[0]}</span></div>
+      <label style="margin:10px 0">DISC NAME<input value="${esc(label)}" maxlength="32" oninput="plan.labels[${d}]=this.value"></label>
+      ${g.map((i, k) => { const e = plan.entries[i]; const pos = plan.order.indexOf(i);
+        return `<div class="line"><span>${e.show && plan.kind === 'mix' ? esc(e.show) + ' · S' + pad(e.season) + 'E' + pad(e.number) + ' · ' : e.number != null ? 'E' + pad(e.number) + ' · ' : ''}${esc(e.name)} <span class="muted">· ${Math.round((e.duration || 0) / 60)} min</span></span>
+        <span class="row" style="gap:4px"><button class="small" onclick="move(${pos},-1)" aria-label="Move up" ${pos === 0 ? 'disabled' : ''}>↑</button><button class="small" onclick="move(${pos},1)" aria-label="Move down" ${pos === plan.order.length - 1 ? 'disabled' : ''}>↓</button>${plan.kind === 'mix' ? `<button class="small" onclick="removeEntry(${pos})" aria-label="Remove">✕</button>` : ''}</span></div>`; }).join('')}
+    </div>`; }).join('');
+  $('pBuild').textContent = `Build ${groups.length} disc${groups.length > 1 ? 's' : ''}`;
+}
+function discOf(pos) { let at = 0; for (let d = 0; d < plan.sizes.length; d++) { if (pos < at + plan.sizes[d]) return [d, pos - at]; at += plan.sizes[d]; } return [plan.sizes.length - 1, 0]; }
+function move(pos, dir) {
+  const [d, k] = discOf(pos);
+  if (dir < 0 && k === 0 && d > 0) { plan.sizes[d - 1]++; plan.sizes[d]--; }          // first on its disc -> end of previous disc
+  else if (dir > 0 && k === plan.sizes[d] - 1 && d < plan.sizes.length - 1) { plan.sizes[d + 1]++; plan.sizes[d]--; } // last -> start of next
+  else { const j = pos + dir; [plan.order[pos], plan.order[j]] = [plan.order[j], plan.order[pos]]; }
+  plan.sizes = plan.sizes.filter((n) => n > 0); plan.labels = []; renderPlan();
+}
+function removeEntry(pos) {
+  const [d] = discOf(pos); const i = plan.order.splice(pos, 1)[0]; plan.sizes[d]--; plan.sizes = plan.sizes.filter((n) => n > 0);
+  const e = plan.entries[i]; mix = mix.filter((m) => !(m.id === e.id && m.server_id === e.server_id)); saveMix();
+  if (!plan.order.length) plan = null; renderPlan();
+}
+function setDiscCount(delta) { const k = Math.max(1, Math.min(plan.order.length, plan.sizes.length + delta)); plan.sizes = split(plan.order.map((i) => plan.entries[i].duration || 2700), k); plan.labels = []; renderPlan(); }
+function balance() { setDiscCount(0); }
+async function buildPlan() {
+  const groups = discGroups();
+  const body = { kind: plan.kind, title: $('pTitle').value || plan.title, subtitle: plan.kind === 'mix' ? null : plan.subtitle, template: $('pTemplate').value,
+    disc_type: opt.disc_type, subtitles: opt.subtitles === 'true',
+    menu: { standard: S.standard || 'ntsc', behaviour: { on_insert: S.on_insert || 'menu', after_title: S.after_title || 'menu' } },
+    discs: groups.map((g, d) => ({ label: plan.labels[d] ?? defaultLabel(g, d), entries: g.map((i) => ({ server_id: plan.entries[i].server_id, id: plan.entries[i].id })) })) };
+  try { await api('/api/build', body); if (plan.kind === 'mix') { mix = []; saveMix(); } plan = null; location.hash = '#queue'; refresh(); }
+  catch (e) { $('pMsg').textContent = e.message; }
+}
+async function renderLibVis() {
+  const out = [];
+  for (const sv of servers) {
+    const ls = await api(`/api/servers/${sv.id}/libraries`).catch(() => []);
+    out.push(`<p style="margin:6px 0 2px; color:var(--text)"><b>${esc(sv.name)}</b></p>` + ls.map((l) => { const key = sv.id + ':' + l.id;
+      return `<label class="check"><input type="checkbox" data-libvis="${esc(key)}" ${(S.hidden_libraries || []).includes(key) ? '' : 'checked'}>${esc(l.name)} <span class="muted">· ${esc(l.kind)}</span></label>`; }).join(''));
+  }
+  $('libVis').innerHTML = out.join('') || 'Connect a server first.';
 }
 
 // ---------- menu designer
@@ -471,23 +621,26 @@ async function loadTemplates() {
   const opts = templates.map((t) => `<option value="${esc(t.id)}">${t.custom ? '★ ' : ''}${esc(t.name)}</option>`).join('');
   const keep = $('dBase').value; $('dBase').innerHTML = opts; if (keep) $('dBase').value = keep;
   document.querySelectorAll('.tplSel').forEach((s) => { s.innerHTML = opts; s.value = S[s.dataset.set] || ''; });
+  $('pTemplate').innerHTML = opts; $('pTemplate').value = opt.template;
   renderPills();
 }
 
 // ---------- queue
 const STATE = { queued: 'Queued', menus: 'Working', encoding: 'Encoding', authoring: 'Authoring', waiting_for_disc: 'Waiting for disc', burning: 'Burning', verifying: 'Verifying', done: 'Done', failed: 'Failed' };
 async function refresh() {
-  const jobs = await api('/api/jobs').catch(() => []);
+  const all = await api('/api/jobs').catch(() => []);
+  const jobs = all.filter((j) => !j.task), tasks = all.filter((j) => j.task);
+  $('tasks').innerHTML = tasks.slice(0, 20).map((j) => `<div class="line"><span>${esc(j.title)}</span><span class="${j.state === 'failed' ? 'err' : 'muted'}">${j.state === 'failed' ? esc(j.error || 'Failed').slice(0, 120) : (STATE[j.state] || esc(j.state)) + (j.state === 'done' ? '' : ' · ' + esc(j.stage))}</span></div>`).join('') || '<p class="muted">Nothing yet.</p>';
   const active = jobs.filter((j) => !['done', 'failed'].includes(j.state)).length;
   $('jobBadge').textContent = active; $('jobBadge').style.display = active ? 'flex' : 'none';
   $('jobs').innerHTML = jobs.map((j) => `<div class="job">
       <div class="row" style="justify-content:space-between; align-items:center"><b>${esc(j.title)}${j.auto ? ' <span class="muted">· from your collection</span>' : ''}</b><span class="muted">${STATE[j.state] || esc(j.state)}</span></div>
       ${!['done', 'failed'].includes(j.state) ? `<div class="muted">${esc(j.stage)}</div><div class="bar"><div style="width:${Math.round(j.progress * 100)}%"></div></div>` : ''}
       ${j.error ? `<div class="err">${esc(j.error)}</div>` : ''}
-      ${(j.discs || []).map((d) => d.previews ? `<div class="muted">${esc(d.name)} · ${d.titles} title(s)</div><div class="shots">${d.previews.map((p) => `<a href="${p}" target="_blank"><img src="${p}" loading="lazy" alt=""></a>`).join('')}</div>` : `<div class="muted">${esc(d.name)} ready</div>`).join('')}
+      ${(j.discs || []).filter((d) => !d.previews).map((d) => `<div class="muted">${esc(d.name)} ready to burn</div>`).join('')}
     </div>`).join('') || '<p class="muted">Nothing yet.</p>';
   if (previewJob) {
-    const j = jobs.find((x) => x.id === previewJob);
+    const j = all.find((x) => x.id === previewJob);
     if (j && j.state === 'done') { previewJob = null; $('makeMsg').textContent = ''; const t = Date.now();
       $('previewOut').innerHTML = j.discs.map((d) => `<h3>${esc(d.name.toUpperCase())}</h3><div class="shots">${d.previews.map((p) => `<a href="${p}?t=${t}" target="_blank"><img src="${p}?t=${t}" alt=""></a>`).join('')}</div>`).join(''); }
     else if (j && j.state === 'failed') { previewJob = null; $('makeMsg').textContent = j.error; }
@@ -524,7 +677,7 @@ async function loadSettingsView() {
   document.querySelectorAll('[data-set]').forEach((el) => { const v = S[el.dataset.set];
     if (el.type === 'checkbox') el.checked = !!v; else el.value = Array.isArray(v) ? v.join(', ') : (v ?? ''); });
   document.querySelectorAll('[data-setlist]').forEach((el) => el.checked = (S[el.dataset.setlist] || []).includes(el.value));
-  renderSetPills(); renderMaps(); loadTemplates();
+  renderSetPills(); renderMaps(); loadTemplates(); renderLibVis();
   const st = await api('/api/storage').catch(() => ({}));
   $('storage').innerHTML = ['work', 'output'].map((k) => st[k] ? `<p style="margin:0 0 4px">${k === 'work' ? 'Working space' : 'Disc images'}: <b>${st[k].free_gb} GB free</b> of ${st[k].total_gb} GB <span class="muted">(${esc(st[k].path)})</span></p>` : '').join('') + `<p style="margin:0">${st.images || 0} disc image(s) kept.</p>`;
 }
@@ -542,9 +695,10 @@ async function saveSettings() {
     else if ('list' in el.dataset) S[k] = el.value.split(/[,\s]+/).filter(Boolean);
     else if ('num' in el.dataset) S[k] = Number(el.value);
     else S[k] = el.value === '' ? null : el.value; });
+  if (document.querySelector('[data-libvis]')) S.hidden_libraries = [...document.querySelectorAll('[data-libvis]')].filter((c) => !c.checked).map((c) => c.dataset.libvis);
   S.notify_on = [...document.querySelectorAll('[data-setlist="notify_on"]')].filter((e) => e.checked).map((e) => e.value);
   S.path_mappings = (S.path_mappings || []).filter((m) => m.server_prefix && m.local_prefix);
-  try { await api('/api/settings', S, 'PUT'); $('saveMsg').innerHTML = '<span class="good">Saved.</span>'; setTimeout(() => $('saveMsg').textContent = '', 3000); }
+  try { await api('/api/settings', S, 'PUT'); loadLibs(); $('saveMsg').innerHTML = '<span class="good">Saved.</span>'; setTimeout(() => $('saveMsg').textContent = '', 3000); }
   catch (e) { $('saveMsg').innerHTML = `<span class="err">${esc(e.message)}</span>`; }
 }
 async function testNotify() { await saveSettings(); try { await api('/api/notify/test'); $('notifyMsg').innerHTML = '<span class="good">Sent. Check your phone.</span>'; } catch (e) { $('notifyMsg').innerHTML = `<span class="err">${esc(e.message)}</span>`; } }
@@ -562,7 +716,8 @@ async function init() {
   $('dSeason').onchange = loadDesignContent;
   $('dBase').onchange = () => startFrom($('dBase').value);
   await loadTemplates();
-  startFrom('classic');
+  startFrom('classic'); saveMix();
+  $('pTitle').oninput = () => { plan.title = $('pTitle').value; if (plan.kind === 'mix') { plan.labels = []; renderPlan(); } };
   loadServers();
   stats(); setInterval(stats, 3000);
   refresh(); setInterval(refresh, 2000);

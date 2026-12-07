@@ -233,6 +233,7 @@ class Job(BaseModel):
     server_id: Optional[str] = None
     item_id: Optional[str] = None
     auto: bool = False
+    task: bool = False  # background work (menu previews, artwork), listed under Settings → Tasks
 
 
 _jobs: Dict[str, Job] = {}
@@ -449,7 +450,7 @@ def _auto_burn(job: Job):
 
 @app.post("/api/make", response_model=Job)
 def make(req: MakeRequest):
-    job = Job(id=uuid.uuid4().hex[:10], created=time.time(), server_id=req.server_id, item_id=req.item_id,
+    job = Job(id=uuid.uuid4().hex[:10], created=time.time(), server_id=req.server_id, item_id=req.item_id, task=req.preview,
               title=(req.label or req.title or "Disc") + (f" · Season {req.season}" if req.season is not None else "") +
               (" · menu preview" if req.preview else ""))
     with _lock:
@@ -675,3 +676,136 @@ def _watch_loop():
 @app.on_event("startup")
 def _start_background():
     threading.Thread(target=_watch_loop, daemon=True).start()
+
+
+# ---------------------------------------------------------------- disc planner
+
+
+class PlanSeason(BaseModel):
+    server_id: Optional[str] = None
+    item_id: str
+    season: Optional[int] = None
+    disc_type: DiscType = DiscType.DVD5
+    priority: Priority = Priority.BALANCED
+
+
+@app.post("/api/plan/item")
+async def plan_item(req: PlanSeason):
+    """What's in a movie or a season, and a suggested split into discs."""
+    s = config.load()
+    srv = next((x for x in s.servers if x.id == req.server_id), s.servers[0] if s.servers else None)
+    if not srv:
+        raise HTTPException(400, "connect a media server first")
+    server = _client(srv)
+    it = await server.item(req.item_id)
+    if it.kind == "series":
+        seasons = [x for x in await server.children(it.id) if x.kind == "season"]
+        season = next((x for x in seasons if x.index == req.season), None) or (seasons[0] if seasons else None)
+        if not season:
+            raise HTTPException(404, "no seasons found")
+        eps = sorted([e for e in await server.children(season.id) if e.kind == "episode"], key=lambda e: e.index or 0)
+        entries = [{"server_id": srv.id, "id": e.id, "name": e.name, "show": it.name, "season": season.index,
+                    "number": e.index, "duration": e.duration, "thumb": e.images.get("thumb")} for e in eps]
+        title, subtitle = it.name, season.name or f"Season {season.index}"
+    else:
+        entries = [{"server_id": srv.id, "id": it.id, "name": it.name, "show": None, "season": None, "number": None,
+                    "duration": it.duration, "thumb": it.images.get("poster")}]
+        title, subtitle = it.name, str(it.year) if it.year else None
+    p = plan([e["duration"] or 2700 for e in entries], req.disc_type, req.priority)
+    return {"title": title, "subtitle": subtitle, "kind": "season" if it.kind == "series" else "movie",
+            "entries": entries, "discs": [d.titles for d in p.discs]}
+
+
+class BuildDisc(BaseModel):
+    label: str = ""
+    entries: List[dict]  # {"server_id", "id"}
+
+
+class BuildRequest(BaseModel):
+    kind: str = "season"  # season | movie | mix
+    title: str = ""
+    subtitle: Optional[str] = None
+    discs: List[BuildDisc]
+    template: str = "classic"
+    menu: dict = {}
+    disc_type: DiscType = DiscType.DVD5
+    subtitles: bool = True
+
+
+import queue as _queue
+
+_build_q: "_queue.Queue" = _queue.Queue()  # one disc encodes at a time, in order
+
+
+def _build_worker():
+    while True:
+        job, req, n = _build_q.get()
+        try:
+            _run_build(job, req, n)
+        finally:
+            _build_q.task_done()
+
+
+threading.Thread(target=_build_worker, daemon=True).start()
+
+
+def _run_build(job: Job, req: BuildRequest, n: int):
+    import asyncio
+
+    from dvdmaker.media.content import entries_content
+    from dvdmaker.pipeline import build_disc
+    from dvdmaker.encode.hardware import Encoder
+
+    disc = req.discs[n - 1]
+    if True:
+        try:
+            s = config.load()
+            clients = {x.id: _client(x) for x in s.servers}
+            job.state, job.stage = "menus", "Downloading artwork"
+            name = _slug(disc.label or f"{req.title} d{n}")
+            c = asyncio.run(entries_content(clients, [(e.get("server_id") or s.servers[0].id, e["id"]) for e in disc.entries],
+                                            config.WORK_DIR / "art" / name, s.path_mappings,
+                                            title=req.title or None, subtitle=req.subtitle, disc_index=n,
+                                            disc_count=len(req.discs), mix=req.kind == "mix"))
+            spec = resolve_spec(req.template, req.menu)
+
+            def progress(stage, frac):
+                job.stage, job.progress = stage, frac
+                job.state = "encoding" if stage.startswith("Encoding") else "authoring"
+
+            iso = config.OUTPUT_DIR / f"{name}.iso"
+            build_disc(c, spec, config.WORK_DIR / name, iso, req.disc_type, progress=progress, label=disc.label or None,
+                       encoder=None if s.encoder == "auto" else Encoder(s.encoder), max_audio_tracks=s.max_audio,
+                       audio_langs=s.audio_langs, max_subtitles=s.max_subtitles if req.subtitles else 0,
+                       subtitle_langs=s.subtitle_langs)
+            job.iso = str(iso)
+            job.discs = [{"name": disc.label or f"Disc {n}", "iso": str(iso), "titles": len(c.titles)}]
+            job.state, job.stage, job.progress = "done", "Ready", 1.0
+            notify.send("insert", "Disc image ready", f"{job.title}: put a blank disc in the drive and press Burn.")
+        except Exception as e:
+            job.state, job.error = "failed", str(e)[-1500:]
+            notify.send("failed", "Disc build failed", f"{job.title}: {job.error[-300:]}")
+            return
+    if config.load().auto_burn:
+        threading.Thread(target=_auto_burn, args=(job,), daemon=True).start()
+
+
+@app.post("/api/build", response_model=List[Job])
+def build(req: BuildRequest):
+    if not req.discs or not all(d.entries for d in req.discs):
+        raise HTTPException(400, "every disc needs at least one title")
+    jobs = []
+    for n, d in enumerate(req.discs, start=1):
+        first = d.entries[0]
+        job = Job(id=uuid.uuid4().hex[:10], created=time.time() - n * 0.001, title=d.label or f"{req.title} disc {n}",
+                  server_id=first.get("server_id"), item_id=first.get("id") if req.kind == "movie" else None,
+                  stage="Waiting for its turn")
+        _jobs[job.id] = job
+        jobs.append(job)
+        _build_q.put((job, req, n))
+    return jobs
+
+
+@app.get("/api/servers/{server_id}/items/{item_id}")
+async def one_item(server_id: str, item_id: str):
+    return (await _server(server_id).item(item_id)).model_dump()

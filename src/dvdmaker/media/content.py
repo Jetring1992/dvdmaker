@@ -173,3 +173,43 @@ async def season_contents(server: MediaServer, show_id: str, season: int, folder
             audio_tracks=[Track(lang=a.lang, label=_track_label(a.lang, a.title, a.channels)) for a in audio],
         ))
     return contents, disc_plan
+
+
+async def entries_content(clients: dict, entries: List[tuple], folder: str | Path, mappings: List[PathMapping] = (),
+                          title: Optional[str] = None, subtitle: Optional[str] = None, disc_index: int = 1,
+                          disc_count: int = 1, mix: bool = False) -> DiscContent:
+    """A disc made of chosen episodes and/or movies: (server_id, item_id) pairs, possibly from several shows.
+
+    Season discs get the show's artwork; mixes use the first item's artwork and number nothing.
+    """
+    art = Path(folder)
+    art.mkdir(parents=True, exist_ok=True)
+    items = [(sid, await clients[sid].item(iid)) for sid, iid in entries]
+    if len(items) == 1 and items[0][1].kind in ("movie", "video") and not mix:
+        return await movie_content(clients[items[0][0]], items[0][1].id, art, mappings)
+    first_sid, first = items[0]
+    show = await clients[first_sid].item(first.grandparent_id) if first.kind == "episode" and first.grandparent_id else first
+    titles = []
+    for n, (sid, it) in enumerate(items, start=1):
+        src = resolve_path(it.path or "", list(mappings))
+        tag = f"t{n:02d}"
+        thumb = await _fetch(clients[sid], it.images.get("thumb") or it.images.get("backdrop"), art / f"{tag}.jpg") or \
+            grab_frame(src, max(30.0, it.duration * 0.12), str(art / f"{tag}.jpg"), it.hdr)
+        if mix and it.kind == "episode":
+            name = f"{it.parent_name or ''} S{(it.parent_index or 0):02d}E{(it.index or 0):02d} · {it.name}".strip()
+        else:
+            name = it.name
+        titles.append(DiscTitle(name=name, number=None if mix else it.index, duration=it.duration, source=src, thumb=thumb,
+                                chapters=[Chapter(start=c.start, name=c.name) for c in it.chapters]))
+    srv = clients[first_sid]
+    return DiscContent(
+        title=title or (show.name if not mix else "Mix"), subtitle=subtitle,
+        year=None if mix else (str(show.year) if show.year else None),
+        synopsis=None if mix else show.overview, disc_index=disc_index, disc_count=disc_count,
+        backdrop=await _fetch(srv, show.images.get("backdrop") or first.images.get("backdrop"), art / "backdrop.jpg"),
+        poster=await _fetch(srv, show.images.get("poster"), art / "poster.jpg"),
+        logo=None if mix else await _fetch(srv, show.images.get("logo"), art / "logo.png"),
+        theme_song=None if mix else await _fetch(srv, show.theme_song, art / "theme.mp3"),
+        titles=titles,
+        audio_tracks=[Track(lang=a.lang, label=_track_label(a.lang, a.title, a.channels)) for a in first.audio[:2]],
+    )
