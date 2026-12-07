@@ -79,6 +79,9 @@ def build_disc(content: DiscContent, spec: MenuSpec, workdir: str | Path, iso_pa
     content.subtitle_tracks = [Track(lang=s.lang, label=_lang_label(s.lang) + (" (forced)" if s.forced else ""))
                                for s in sub_tracks]
 
+    where = {Encoder.QSV: "Intel GPU (whole encode)", Encoder.NVIDIA: "NVIDIA GPU decode + CPU encode",
+             Encoder.CPU: "CPU"}[enc]
+
     mpgs: List[str] = []
     for i, (t, info) in enumerate(zip(content.titles, infos), start=1):
         tdir = work / f"title{i:02d}"
@@ -94,7 +97,7 @@ def build_disc(content: DiscContent, spec: MenuSpec, workdir: str | Path, iso_pa
         )
         out = str(work / f"title{i:02d}.mpg")
         run_commands(build_title_commands(job, out, str(tdir)), duration=t.duration,
-                     progress=lambda f, i=i: report(f"Encoding title {i} of {len(infos)}", f))
+                     progress=lambda f, i=i: report(f"Encoding title {i} of {len(infos)} · {where}", f))
         if sub_tracks:
             report(f"Adding subtitles to title {i}", 0.0)
             wanted = [next((x for x in info.subtitles if x.lang == s.lang and x.kind == s.kind), None) for s in sub_tracks]

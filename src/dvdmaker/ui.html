@@ -759,7 +759,7 @@ async function loadSettingsView() {
   const drives = await api('/api/drives').catch(() => []);
   $('driveSel').innerHTML = '<option value="">First drive found</option>' + drives.map((d) => `<option value="${d.device}">${esc((d.vendor + ' ' + d.model).trim() || d.device)} · ${d.device}</option>`).join('');
   const hw = await api('/api/hardware').catch(() => ({ encoders: ['cpu'], notes: [] }));
-  const names = { qsv: 'Intel GPU', nvidia: 'NVIDIA + CPU', cpu: 'CPU only' };
+  const names = { qsv: 'Intel GPU (whole encode)', nvidia: 'NVIDIA decode + CPU encode', cpu: 'CPU only' };
   $('encPills').dataset.opts = 'auto:Automatic|' + hw.encoders.map((e) => `${e}:${names[e] || e}`).join('|');
   $('hwNotes').innerHTML = hw.notes.map((n) => `<p style="margin:0 0 6px">${esc(n)}</p>`).join('');
   document.querySelectorAll('[data-set]').forEach((el) => { const v = S[el.dataset.set];
