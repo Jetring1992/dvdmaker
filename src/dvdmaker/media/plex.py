@@ -78,9 +78,12 @@ class PlexServer:
             parent_name=d.get("grandparentTitle") or d.get("parentTitle"), path=part.get("file"),
             width=media.get("width"), height=media.get("height"), hdr=hdr, fps=fps,
             audio=audio, subtitles=subs,
-            chapters=[ChapterInfo(start=(c.get("startTimeOffset") or 0) / 1000, name=c.get("tag"))
-                      for c in d.get("Chapter", [])],
+            chapters=[ChapterInfo(start=(c.get("startTimeOffset") or 0) / 1000, name=c.get("tag"),
+                                  thumb=self._url(c.get("thumb"))) for c in d.get("Chapter", [])],
             images=images, theme_song=self._url(theme), child_count=d.get("leafCount") or d.get("childCount"),
+            parent_id=str(d["parentRatingKey"]) if d.get("parentRatingKey") else None,
+            grandparent_id=str(d["grandparentRatingKey"]) if d.get("grandparentRatingKey") else None,
+            parent_index=d.get("parentIndex"),
         )
 
     async def items(self, library_id: str, search: Optional[str] = None) -> List[Item]:
@@ -116,6 +119,19 @@ class PlexServer:
         params.update({f"label[{i}].tag.tag": t for i, t in enumerate(labels)})
         r = await self.client.put(f"/library/sections/{d['librarySectionID']}/all", params=params)
         r.raise_for_status()
+
+    async def find(self, title: str, year: Optional[int] = None) -> List[Item]:
+        """Movies and shows whose title contains `title`, across all libraries."""
+        out: List[Item] = []
+        for lib in await self.libraries():
+            if lib.kind not in ("movies", "tvshows", "mixed"):
+                continue
+            c = await self._get(f"/library/sections/{lib.id}/all", title=title)
+            out += [self._item(d) for d in c.get("Metadata", [])]
+        if year:
+            out = [i for i in out if i.year == year] or out
+        exact = [i for i in out if i.name.lower() == title.lower()]
+        return exact + [i for i in out if i not in exact]
 
     async def collection_items(self, name: str) -> List[Item]:
         out: List[Item] = []

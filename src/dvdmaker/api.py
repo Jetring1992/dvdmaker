@@ -6,10 +6,12 @@ import io
 import threading
 import time
 import uuid
+from pathlib import Path
 from typing import Dict, List, Optional
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import Response
+from fastapi.responses import HTMLResponse, Response
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from dvdmaker import burn, config
@@ -24,6 +26,17 @@ from dvdmaker.models import DiscContent, DiscType
 from dvdmaker.plan import DiscPlan, Priority, plan
 
 app = FastAPI(title="DVD Maker", version="0.1.0")
+try:
+    config.OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+except OSError:
+    pass
+app.mount("/files", StaticFiles(directory=str(config.OUTPUT_DIR), check_dir=False), name="files")
+
+
+@app.get("/", response_class=HTMLResponse, include_in_schema=False)
+def home():
+    from importlib.resources import files
+    return files("dvdmaker").joinpath("ui.html").read_text()
 
 
 # ---------------------------------------------------------------- system
@@ -68,13 +81,17 @@ def put_settings(s: config.Settings):
 # ---------------------------------------------------------------- media servers
 
 
+def _client(s: config.ServerConfig):
+    if s.kind == "plex":
+        return PlexServer(s.url, s.token)
+    return JellyfinServer(s.url, s.token, kind=s.kind, user_id=s.user_id)
+
+
 def _server(server_id: str):
     s = next((x for x in config.load().servers if x.id == server_id), None)
     if not s:
         raise HTTPException(404, "no such server")
-    if s.kind == "plex":
-        return PlexServer(s.url, s.token)
-    return JellyfinServer(s.url, s.token, kind=s.kind, user_id=s.user_id)
+    return _client(s)
 
 
 @app.get("/api/servers/{server_id}/ping")
@@ -166,6 +183,7 @@ class Job(BaseModel):
     iso: Optional[str] = None
     error: Optional[str] = None
     created: float = 0.0
+    discs: List[dict] = []
 
 
 _jobs: Dict[str, Job] = {}
@@ -231,3 +249,131 @@ def burn_job(job_id: str):
 
     threading.Thread(target=run, daemon=True).start()
     return job
+
+
+# ---------------------------------------------------------------- simple UI actions
+
+
+class ServerAdd(BaseModel):
+    kind: str = "plex"
+    url: str
+    token: str
+
+
+@app.post("/api/servers")
+async def add_server(req: ServerAdd):
+    s = config.load()
+    s.servers = [x for x in s.servers if x.url.rstrip("/") != req.url.rstrip("/")]
+    srv = config.ServerConfig(id=uuid.uuid4().hex[:8], kind=req.kind, name=req.kind.title(), url=req.url.rstrip("/"),
+                              token=req.token)
+    try:
+        name = await _client(srv).ping()
+    except Exception as e:
+        raise HTTPException(400, f"Couldn't connect: {e}")
+    s.servers.append(srv)
+    config.save(s)
+    return {"ok": True, "server": name}
+
+
+class MakeRequest(BaseModel):
+    title: str
+    season: Optional[int] = None
+    year: Optional[int] = None
+    template: str = "classic"
+    disc_type: DiscType = DiscType.DVD5
+    priority: Priority = Priority.BALANCED
+    preview: bool = False
+
+
+def _slug(text: str) -> str:
+    return "".join(c if c.isalnum() else "-" for c in text).strip("-").lower()[:60] or "disc"
+
+
+def _run_make(job: Job, req: MakeRequest):
+    import asyncio
+
+    from dvdmaker.media.content import movie_content, season_contents
+    from dvdmaker.pipeline import build_disc
+
+    try:
+        s = config.load()
+        if not s.servers:
+            raise RuntimeError("Add your Plex server first.")
+        server = _client(s.servers[0])
+        job.state, job.stage = "menus", "Finding it on your media server"
+
+        async def gather():
+            found = await server.find(req.title, req.year)
+            want = "series" if req.season is not None else None
+            found = [f for f in found if (f.kind == want if want else f.kind in ("movie", "video", "series"))]
+            if not found:
+                raise RuntimeError(f"Nothing called '{req.title}' found.")
+            it = found[0]
+            folder = config.WORK_DIR / "art" / _slug(f"{it.name}-{it.year or ''}-{req.season or ''}")
+            job.stage = "Downloading artwork"
+            if it.kind == "series":
+                if req.season is None:
+                    raise RuntimeError(f"{it.name} is a TV show: enter a season number.")
+                contents, _ = await season_contents(server, it.id, req.season, folder, s.path_mappings,
+                                                    req.disc_type, req.priority)
+                return contents
+            return [await movie_content(server, it.id, folder, s.path_mappings)]
+
+        contents = asyncio.run(gather())
+        spec = MenuSpec.from_template(req.template)
+        job.discs = []
+        for c in contents:
+            name = _slug(f"{c.title} {c.subtitle or c.year or ''} d{c.disc_index}")
+            if req.preview:
+                out = config.OUTPUT_DIR / "previews" / name
+                out.mkdir(parents=True, exist_ok=True)
+                imgs = []
+                for page in MenuRenderer(spec, c).render_all():
+                    page.preview.save(out / f"{page.id}.png")
+                    imgs.append(f"/files/previews/{name}/{page.id}.png")
+                job.discs.append({"name": f"Disc {c.disc_index} of {c.disc_count}", "previews": imgs,
+                                  "titles": len(c.titles)})
+                continue
+
+            def progress(stage, frac, n=c.disc_index, total=len(contents)):
+                job.stage = f"Disc {n} of {total}: {stage}"
+                job.progress = frac
+                job.state = "encoding" if stage.startswith("Encoding") else "authoring"
+
+            iso = config.OUTPUT_DIR / f"{name}.iso"
+            build_disc(c, spec, config.WORK_DIR / name, iso, req.disc_type, progress=progress)
+            job.discs.append({"name": f"Disc {c.disc_index} of {c.disc_count}", "iso": str(iso), "titles": len(c.titles)})
+            job.iso = str(iso)
+        job.state, job.stage, job.progress = "done", "Ready", 1.0
+    except Exception as e:
+        job.state, job.error = "failed", str(e)[-1500:]
+
+
+@app.post("/api/make", response_model=Job)
+def make(req: MakeRequest):
+    job = Job(id=uuid.uuid4().hex[:10], created=time.time(),
+              title=req.title + (f" · Season {req.season}" if req.season is not None else "") +
+              (" · menu preview" if req.preview else ""))
+    with _lock:
+        _jobs[job.id] = job
+    threading.Thread(target=_run_make, args=(job, req), daemon=True).start()
+    return job
+
+
+class BurnISO(BaseModel):
+    iso: str
+
+
+@app.post("/api/burn", response_model=Job)
+def burn_iso(req: BurnISO):
+    iso = config.OUTPUT_DIR / Path(req.iso).name
+    if not iso.exists():
+        raise HTTPException(404, "no such disc image")
+    job = Job(id=uuid.uuid4().hex[:10], title=f"Burn {iso.name}", created=time.time(), iso=str(iso), state="waiting_for_disc")
+    _jobs[job.id] = job
+    return burn_job(job.id)
+
+
+@app.get("/api/isos")
+def isos():
+    return [{"name": p.name, "gb": round(p.stat().st_size / 1e9, 2)} for p in sorted(config.OUTPUT_DIR.glob("*.iso"))]

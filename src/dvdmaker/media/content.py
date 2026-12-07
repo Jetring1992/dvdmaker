@@ -1,0 +1,175 @@
+"""Turn a movie or a TV season on a media server into DiscContent: artwork,
+episode stills, chapter thumbnails, theme song and the files to encode.
+
+Everything is downloaded into a folder so the menu renderer and encoder work
+on local files. Anything the server doesn't have (chapter images, episode
+stills) is grabbed from the video itself with ffmpeg.
+"""
+
+from __future__ import annotations
+
+import os
+import subprocess
+from pathlib import Path
+from typing import List, Optional
+
+import httpx
+
+from dvdmaker.media.base import Item, MediaServer, PathMapping, map_path
+from dvdmaker.models import Chapter, DiscContent, DiscTitle, DiscType, Track
+from dvdmaker.plan import DiscPlan, Priority, plan
+
+MEDIA_ROOT = os.environ.get("DVDMAKER_MEDIA", "/media")
+
+LANG_NAMES = {"en": "English", "eng": "English", "es": "Español", "spa": "Español", "fr": "Français",
+              "fre": "Français", "fra": "Français", "de": "Deutsch", "ger": "Deutsch", "deu": "Deutsch",
+              "it": "Italiano", "ita": "Italiano", "ja": "日本語", "jpn": "日本語", "pt": "Português",
+              "por": "Português", "und": "Audio"}
+
+
+def resolve_path(server_path: str, mappings: List[PathMapping], root: str = MEDIA_ROOT) -> str:
+    """Where a file the media server reports lives inside DVD Maker.
+
+    Uses the configured mappings first. Otherwise it tries the end of the
+    server's path under the media root: for /data/movies/X/X.mkv it tries
+    /media/data/movies/X/X.mkv, /media/movies/X/X.mkv, /media/X/X.mkv, ...
+    so most setups need no mapping at all.
+    """
+    mapped = map_path(server_path, mappings)
+    if os.path.exists(mapped):
+        return mapped
+    parts = [p for p in server_path.replace("\\", "/").split("/") if p]
+    for i in range(len(parts)):
+        candidate = os.path.join(root, *parts[i:])
+        if os.path.exists(candidate):
+            return candidate
+    for i in range(len(parts)):  # same again, ignoring upper/lower case (/movies vs /Movies)
+        candidate = _join_nocase(root, parts[i:])
+        if candidate:
+            return candidate
+    raise FileNotFoundError(
+        f"Can't find {server_path} inside DVD Maker. Check the /media mapping, or add a path mapping "
+        f"(the folder Plex sees -> the folder under {root}).")
+
+
+def _join_nocase(root: str, parts: List[str]) -> Optional[str]:
+    cur = root
+    for part in parts:
+        exact = os.path.join(cur, part)
+        if os.path.exists(exact):
+            cur = exact
+            continue
+        try:
+            match = next((e for e in os.listdir(cur) if e.lower() == part.lower()), None)
+        except OSError:
+            return None
+        if match is None:
+            return None
+        cur = os.path.join(cur, match)
+    return cur
+
+
+def grab_frame(src: str, t: float, dest: str, hdr: bool = False) -> Optional[str]:
+    """A 640x360 still from the video, for chapter / episode thumbnails."""
+    tm = ("zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable:desat=0,"
+          "zscale=t=bt709:m=bt709:r=tv,format=yuv420p," if hdr else "")
+    cmd = ["ffmpeg", "-hide_banner", "-v", "error", "-y", "-ss", f"{max(0.0, t):.2f}", "-i", src, "-frames:v", "1",
+           "-vf", f"{tm}scale=640:360:force_original_aspect_ratio=increase,crop=640:360", "-q:v", "3", dest]
+    try:
+        if subprocess.run(cmd, capture_output=True, timeout=120).returncode == 0 and os.path.exists(dest):
+            return dest
+    except subprocess.SubprocessError:
+        pass
+    return None
+
+
+async def _fetch(server: MediaServer, url: Optional[str], dest: Path) -> Optional[str]:
+    if not url:
+        return None
+    if dest.exists() and dest.stat().st_size > 0:
+        return str(dest)
+    try:
+        await server.download(url, str(dest))
+        return str(dest) if dest.stat().st_size > 0 else None
+    except (httpx.HTTPError, OSError):
+        return None
+
+
+def _track_label(lang: str, title: str, channels: int) -> str:
+    name = LANG_NAMES.get((lang or "und").lower(), (lang or "Audio").upper())
+    extra = "5.1" if channels >= 6 else ("Stereo" if channels == 2 else "Mono" if channels == 1 else "")
+    if title and len(title) <= 24 and "(" not in title:
+        return title
+    return f"{name} {extra}".strip()
+
+
+async def _chapters(server: MediaServer, it: Item, src: str, art: Path, tag: str, every: float = 600.0) -> List[Chapter]:
+    """Chapters with thumbnails: the server's, else one every 10 minutes."""
+    starts = [(c.start, c.name, c.thumb) for c in it.chapters] or \
+        [(i * every, None, None) for i in range(max(1, int(it.duration // every) + (1 if it.duration % every > 60 else 0)))]
+    out = []
+    for n, (start, name, thumb_url) in enumerate(starts, start=1):
+        dest = art / f"{tag}-ch{n:02d}.jpg"
+        thumb = await _fetch(server, thumb_url, dest) or grab_frame(src, start + 8, str(dest), it.hdr)
+        if name and name.lower().startswith("chapter "):
+            name = None
+        out.append(Chapter(start=start, name=name, thumb=thumb))
+    return out
+
+
+async def movie_content(server: MediaServer, item_id: str, folder: str | Path,
+                        mappings: List[PathMapping] = (), max_audio: int = 2) -> DiscContent:
+    art = Path(folder)
+    art.mkdir(parents=True, exist_ok=True)
+    it = await server.item(item_id)
+    src = resolve_path(it.path or "", list(mappings))
+    chapters = await _chapters(server, it, src, art, "movie")
+    return DiscContent(
+        title=it.name, year=str(it.year) if it.year else None, synopsis=it.overview,
+        backdrop=await _fetch(server, it.images.get("backdrop"), art / "backdrop.jpg"),
+        poster=await _fetch(server, it.images.get("poster"), art / "poster.jpg"),
+        logo=await _fetch(server, it.images.get("logo"), art / "logo.png"),
+        theme_song=await _fetch(server, it.theme_song, art / "theme.mp3"),
+        titles=[DiscTitle(name=it.name, duration=it.duration, source=src, chapters=chapters)],
+        audio_tracks=[Track(lang=a.lang, label=_track_label(a.lang, a.title, a.channels)) for a in it.audio[:max_audio]],
+    )
+
+
+async def season_contents(server: MediaServer, show_id: str, season: int, folder: str | Path,
+                          mappings: List[PathMapping] = (), disc_type: DiscType = DiscType.DVD5,
+                          priority: Priority = Priority.BALANCED, max_audio: int = 2) -> tuple[List[DiscContent], DiscPlan]:
+    """One DiscContent per disc for a season, split by the planner."""
+    art = Path(folder)
+    art.mkdir(parents=True, exist_ok=True)
+    show = await server.item(show_id)
+    seasons = [s for s in await server.children(show_id) if s.kind == "season"]
+    match = next((s for s in seasons if s.index == season), None)
+    if not match:
+        have = ", ".join(str(s.index) for s in seasons if s.index is not None)
+        raise LookupError(f"{show.name} has no season {season} on the server (seasons: {have}).")
+    episodes = sorted([e for e in await server.children(match.id) if e.kind == "episode"], key=lambda e: e.index or 0)
+    episodes = [await server.item(e.id) for e in episodes]  # full metadata: streams, chapters
+    backdrop = await _fetch(server, show.images.get("backdrop"), art / "backdrop.jpg")
+    poster = await _fetch(server, match.images.get("poster") or show.images.get("poster"), art / "poster.jpg")
+    logo = await _fetch(server, show.images.get("logo"), art / "logo.png")
+    theme = await _fetch(server, show.theme_song, art / "theme.mp3")
+
+    titles = []
+    for e in episodes:
+        src = resolve_path(e.path or "", list(mappings))
+        thumb = await _fetch(server, e.images.get("thumb"), art / f"e{e.index or 0:02d}.jpg") or \
+            grab_frame(src, max(30.0, e.duration * 0.12), str(art / f"e{e.index or 0:02d}.jpg"), e.hdr)
+        titles.append(DiscTitle(name=e.name, number=e.index, duration=e.duration, source=src, thumb=thumb,
+                                chapters=[Chapter(start=c.start, name=c.name) for c in e.chapters]))
+    audio = episodes[0].audio[:max_audio] if episodes else []
+    disc_plan = plan([t.duration for t in titles], disc_type, priority)
+    contents = []
+    for n, d in enumerate(disc_plan.discs, start=1):
+        contents.append(DiscContent(
+            title=show.name, subtitle=match.name or f"Season {season}", year=str(show.year) if show.year else None,
+            synopsis=match.overview or show.overview, disc_index=n, disc_count=len(disc_plan.discs),
+            backdrop=backdrop, poster=poster, logo=logo, theme_song=theme,
+            titles=[titles[i] for i in d.titles],
+            audio_tracks=[Track(lang=a.lang, label=_track_label(a.lang, a.title, a.channels)) for a in audio],
+        ))
+    return contents, disc_plan

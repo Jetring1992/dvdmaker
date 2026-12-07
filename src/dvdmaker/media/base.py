@@ -46,6 +46,7 @@ class Stream(BaseModel):
 class ChapterInfo(BaseModel):
     start: float
     name: Optional[str] = None
+    thumb: Optional[str] = None  # URL, when the server has chapter images
 
 
 class Item(BaseModel):
@@ -68,6 +69,9 @@ class Item(BaseModel):
     images: dict = Field(default_factory=dict)  # poster/backdrop/logo/thumb -> URL
     theme_song: Optional[str] = None  # URL
     child_count: Optional[int] = None
+    parent_id: Optional[str] = None       # season of an episode / show of a season
+    grandparent_id: Optional[str] = None  # show of an episode
+    parent_index: Optional[int] = None    # season number of an episode
 
 
 class MediaServer(Protocol):
@@ -81,3 +85,4 @@ class MediaServer(Protocol):
     async def download(self, url: str, dest: str) -> str: ...
     async def tag(self, item_id: str, tag: str) -> None: ...
     async def collection_items(self, name: str) -> List[Item]: ...
+    async def find(self, title: str, year: Optional[int] = None) -> List[Item]: ...

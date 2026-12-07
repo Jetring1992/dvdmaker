@@ -89,13 +89,17 @@ class JellyfinServer:
             images["backdrop"] = self._image(d["ParentBackdropItemId"], "Backdrop", 0)
         if d.get("ParentLogoItemId") and "logo" not in images:
             images["logo"] = self._image(d["ParentLogoItemId"], "Logo")
-        chapters = [ChapterInfo(start=c.get("StartPositionTicks", 0) / TICKS, name=c.get("Name"))
-                    for c in d.get("Chapters") or []]
+        chapters = [ChapterInfo(start=c.get("StartPositionTicks", 0) / TICKS, name=c.get("Name"),
+                                thumb=self._image(d["Id"], "Chapter", i) if c.get("ImageTag") else None)
+                    for i, c in enumerate(d.get("Chapters") or [])]
         return Item(
             id=d["Id"], kind=kind, name=d.get("Name", ""), year=d.get("ProductionYear"), overview=d.get("Overview"),
             duration=(d.get("RunTimeTicks") or 0) / TICKS, index=d.get("IndexNumber"),
             parent_name=d.get("SeriesName"), path=d.get("Path"), width=width, height=height, hdr=hdr, fps=fps,
             audio=audio, subtitles=subs, chapters=chapters, images=images, child_count=d.get("ChildCount"),
+            parent_id=d.get("SeasonId") or (d.get("SeriesId") if kind == "season" else None),
+            grandparent_id=d.get("SeriesId") if kind == "episode" else None,
+            parent_index=d.get("ParentIndexNumber"),
         )
 
     async def items(self, library_id: str, search: Optional[str] = None) -> List[Item]:
@@ -138,6 +142,14 @@ class JellyfinServer:
         d["Tags"] = sorted(tags | {tag})
         r = await self.client.post(f"/Items/{item_id}", json=d)
         r.raise_for_status()
+
+    async def find(self, title: str, year: Optional[int] = None) -> List[Item]:
+        uid = await self._user()
+        data = await self._get(f"/Users/{uid}/Items", SearchTerm=title, Recursive="true",
+                               IncludeItemTypes="Movie,Series,Video", Fields=FIELDS, Years=year)
+        out = [self._item(d) for d in data.get("Items", [])]
+        exact = [i for i in out if i.name.lower() == title.lower()]
+        return exact + [i for i in out if i not in exact]
 
     async def collection_items(self, name: str) -> List[Item]:
         uid = await self._user()

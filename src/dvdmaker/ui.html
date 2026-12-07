@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DVD Maker</title>
+<style>
+  :root { --bg:#0F1115; --card:#171A21; --line:#262A33; --text:#E8EAED; --muted:#9AA0AA; --accent:#F5A524; --ok:#8FD19E; --bad:#FF9C8A; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.45 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+  main { max-width: 1100px; margin: 0 auto; padding: 24px 20px 60px; display:flex; flex-direction:column; gap:18px; }
+  header { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; }
+  h1 { margin:0; font-size:28px; } h2 { margin:0 0 12px; font-size:18px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:18px; }
+  .row { display:flex; flex-wrap:wrap; gap:12px; align-items:flex-end; }
+  label { display:flex; flex-direction:column; gap:6px; font-size:12px; font-weight:600; color:var(--muted); letter-spacing:.04em; }
+  input, select { height:42px; padding:0 12px; background:var(--bg); color:var(--text); border:1px solid #2F3440; border-radius:9px; font:inherit; min-width:0; }
+  button { height:42px; padding:0 18px; border-radius:9px; border:1px solid #3A4150; background:transparent; color:var(--text); font:inherit; font-weight:600; cursor:pointer; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#1A1206; }
+  button:disabled { opacity:.5; cursor:default; }
+  .chip { display:inline-flex; align-items:center; gap:6px; padding:6px 10px; border-radius:20px; background:var(--card); border:1px solid var(--line); font-size:13px; }
+  .dot { width:8px; height:8px; border-radius:4px; background:var(--muted); } .dot.ok { background:var(--ok); } .dot.warn { background:var(--accent); }
+  .job { border-top:1px solid var(--line); padding:14px 0; display:flex; flex-direction:column; gap:8px; } .job:first-child { border-top:0; padding-top:0; }
+  .bar { height:8px; background:var(--bg); border-radius:4px; overflow:hidden; } .bar > div { height:100%; background:var(--accent); }
+  .muted { color:var(--muted); font-size:13px; } .err { color:var(--bad); white-space:pre-wrap; font-size:13px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(260px, 1fr)); gap:10px; }
+  .grid img { width:100%; border-radius:6px; display:block; }
+  .iso { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; padding:10px 0; border-top:1px solid var(--line); }
+  .iso:first-child { border-top:0; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>DVD Maker</h1>
+    <div class="row" id="status"></div>
+  </header>
+
+  <section class="card" id="serverCard" hidden>
+    <h2>Connect your Plex server</h2>
+    <p class="muted">Find your token in Plex Web: open any movie → ⋯ → Get Info → View XML. It's the <b>X-Plex-Token</b> at the end of the address.</p>
+    <div class="row">
+      <label style="flex:1 1 260px">SERVER ADDRESS<input id="srvUrl" placeholder="http://192.168.25.6:32400"></label>
+      <label style="flex:1 1 260px">PLEX TOKEN<input id="srvToken" placeholder="xxxxxxxxxxxxxxxxxxxx"></label>
+      <button class="primary" onclick="addServer()">Connect</button>
+    </div>
+    <p class="err" id="srvErr"></p>
+  </section>
+
+  <section class="card">
+    <h2>Make a disc</h2>
+    <div class="row">
+      <label style="flex:3 1 240px">MOVIE OR SHOW<input id="title" placeholder="e.g. Night of the Living Dead"></label>
+      <label style="flex:1 1 90px">SEASON (TV)<input id="season" type="number" min="0" placeholder="—"></label>
+      <label style="flex:1 1 90px">YEAR<input id="year" type="number" placeholder="optional"></label>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <label style="flex:1 1 160px">MENU<select id="template"></select></label>
+      <label style="flex:1 1 160px">DISC<select id="disc"><option value="dvd5">DVD-5 · 4.7 GB</option><option value="dvd9">DVD-9 · 8.5 GB</option></select></label>
+      <label style="flex:1 1 160px">TV SEASONS<select id="priority"><option value="best">Best picture</option><option value="balanced" selected>Balanced</option><option value="fewer">Fewer discs</option></select></label>
+      <button onclick="make(true)">Preview menus</button>
+      <button class="primary" onclick="make(false)">Build disc</button>
+    </div>
+    <p class="muted" id="tplDesc"></p>
+  </section>
+
+  <section class="card">
+    <h2>Jobs</h2>
+    <div id="jobs"><p class="muted">Nothing yet.</p></div>
+  </section>
+
+  <section class="card">
+    <h2>Disc images</h2>
+    <p class="muted">Put a blank DVD-R in the drive, then press Burn. Every disc is read back and checked, then ejected.</p>
+    <div id="isos"></div>
+  </section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+async function api(path, body) {
+  const r = await fetch(path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {});
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.detail || r.statusText);
+  return data;
+}
+let templates = [];
+async function init() {
+  templates = await api('/api/menu/templates');
+  $('template').innerHTML = templates.map((t) => `<option value="${t.id}">${t.id.replace('_', ' ').replace(/\b\w/g, (c) => c.toUpperCase())}</option>`).join('');
+  $('template').onchange = () => { $('tplDesc').textContent = templates.find((t) => t.id === $('template').value).description; };
+  $('template').onchange();
+  const settings = await api('/api/settings');
+  $('serverCard').hidden = settings.servers.length > 0;
+  status(settings);
+  refresh(); setInterval(refresh, 2000);
+}
+async function status(settings) {
+  const chips = [];
+  const hw = await api('/api/hardware').catch(() => null);
+  if (hw) chips.push(`<span class="chip"><span class="dot ok"></span>Encoding: ${hw.best === 'qsv' ? 'Intel GPU' : hw.best === 'nvidia' ? 'NVIDIA + CPU' : 'CPU'}</span>`);
+  const drives = await api('/api/drives').catch(() => []);
+  const d = drives[0];
+  chips.push(d ? `<span class="chip"><span class="dot ${d.media.blank ? 'ok' : 'warn'}"></span>${esc((d.vendor + ' ' + d.model).trim() || d.device)} · ${d.media.present ? (d.media.blank ? 'blank ' + esc(d.media.kind) : 'disc not blank') : 'no disc'}</span>` : `<span class="chip"><span class="dot warn"></span>No drive found</span>`);
+  if (settings.servers.length) chips.push(`<span class="chip"><span class="dot ok"></span>${esc(settings.servers[0].name)}</span>`);
+  $('status').innerHTML = chips.join('');
+}
+async function addServer() {
+  $('srvErr').textContent = '';
+  try { await api('/api/servers', { kind: 'plex', url: $('srvUrl').value, token: $('srvToken').value }); $('serverCard').hidden = true; status(await api('/api/settings')); }
+  catch (e) { $('srvErr').textContent = e.message; }
+}
+async function make(preview) {
+  if (!$('title').value.trim()) return $('title').focus();
+  const body = { title: $('title').value.trim(), template: $('template').value, disc_type: $('disc').value, priority: $('priority').value, preview };
+  if ($('season').value !== '') body.season = Number($('season').value);
+  if ($('year').value !== '') body.year = Number($('year').value);
+  try { await api('/api/make', body); refresh(); } catch (e) { alertBox(e.message); }
+}
+function alertBox(msg) { $('jobs').insertAdjacentHTML('afterbegin', `<p class="err">${esc(msg)}</p>`); }
+async function burn(iso) {
+  try { await api('/api/burn', { iso }); refresh(); } catch (e) { alertBox(e.message); }
+}
+const STATE = { queued: 'Queued', menus: 'Working', encoding: 'Encoding', authoring: 'Authoring', waiting_for_disc: 'Waiting for disc', burning: 'Burning', verifying: 'Verifying', done: 'Done', failed: 'Failed' };
+async function refresh() {
+  const jobs = await api('/api/jobs').catch(() => []);
+  if (jobs.length) $('jobs').innerHTML = jobs.map((j) => `
+    <div class="job">
+      <div class="row" style="justify-content:space-between; align-items:center"><b>${esc(j.title)}</b><span class="muted">${STATE[j.state] || esc(j.state)}</span></div>
+      ${j.state !== 'done' && j.state !== 'failed' ? `<div class="muted">${esc(j.stage)}</div><div class="bar"><div style="width:${Math.round(j.progress * 100)}%"></div></div>` : ''}
+      ${j.error ? `<div class="err">${esc(j.error)}</div>` : ''}
+      ${(j.discs || []).map((d) => d.previews ? `<div class="muted">${esc(d.name)} · ${d.titles} title(s)</div><div class="grid">${d.previews.map((p) => `<a href="${p}" target="_blank"><img src="${p}" loading="lazy"></a>`).join('')}</div>` : `<div class="muted">${esc(d.name)} ready</div>`).join('')}
+    </div>`).join('');
+  const isos = await api('/api/isos').catch(() => []);
+  $('isos').innerHTML = isos.length ? isos.map((i) => `<div class="iso"><span>${esc(i.name)} <span class="muted">· ${i.gb} GB</span></span><button class="primary" onclick="burn('${esc(i.name)}')">Burn</button></div>`).join('') : '<p class="muted">None yet.</p>';
+}
+init();
+</script>
+</body>
+</html>
