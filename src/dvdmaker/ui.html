@@ -155,7 +155,8 @@
       <h3 style="margin-top:18px">MENU</h3>
       <div class="pills" data-opt="template"></div>
       <p class="muted" id="tplDesc"></p>
-      <p class="muted">Want something different? Open it in the <a href="#designer" onclick="designFor({ item: current, season: current.kind === 'series' ? Number($('season').value) : null }); return false" style="color:var(--accent)">Menu Designer</a> with this title already loaded.</p>
+      <p class="muted" id="designLine">Want something different? Open it in the <a href="#designer" onclick="designFromDisc(); return false" style="color:var(--accent)">Menu Designer</a> with this title already loaded. Your changes are kept for this disc.</p>
+      <p class="muted" id="customNote"></p>
       <div class="row" style="margin-top:12px">
         <button onclick="make(true)">Preview menus</button>
         <button class="primary" onclick="planFromItem()">Plan discs →</button>
@@ -434,7 +435,7 @@ async function loadItems() {
 }
 const libKind = () => (libs.find((l) => l.id === libId) || {}).kind;
 async function openItem(i) {
-  current = items[i];
+  current = items[i]; setTimeout(showItemSpec, 0);
   $('dTitle').textContent = current.name; $('dOverview').textContent = current.overview || '';
   $('dMeta').textContent = [current.year, current.kind === 'series' ? 'TV show' : current.duration ? Math.round(current.duration / 60) + ' min' : ''].filter(Boolean).join(' · ');
   $('dArt').style.backgroundImage = `url('${img(current.images.poster || current.images.thumb)}')`;
@@ -462,7 +463,7 @@ function renderPills() {
       : templates.map((t) => [t.id, (t.custom ? '★ ' : '') + t.name]);
     const cur = opt[key] ?? '';
     el.innerHTML = list.map(([v, l]) => `<button type="button" data-v="${esc(v)}" class="${v === cur ? 'on' : ''}" aria-pressed="${v === cur}">${esc(l)}</button>`).join('');
-    el.querySelectorAll('button').forEach((b) => b.onclick = () => { opt[key] = b.dataset.v; renderPills(); });
+    el.querySelectorAll('button').forEach((b) => b.onclick = () => { opt[key] = b.dataset.v; if (key === 'template' && itemSpec && current && itemSpec.id === current.id) { itemSpec = null; showItemSpec(); } renderPills(); });
   });
   const t = templates.find((x) => x.id === opt.template);
   $('tplDesc').textContent = t ? t.description : '';
@@ -470,7 +471,8 @@ function renderPills() {
 function request(preview) {
   const body = { server_id: serverId, item_id: current.id, title: current.name, template: opt.template, disc_type: opt.disc_type,
     priority: opt.priority, subtitles: opt.subtitles === 'true', label: $('label').value, preview,
-    menu: { standard: S.standard || 'ntsc', behaviour: { on_insert: S.on_insert || 'menu', after_title: S.after_title || 'menu' } } };
+    menu: itemSpec && itemSpec.id === current.id ? clone(itemSpec.spec)
+      : { standard: S.standard || 'ntsc', behaviour: { on_insert: S.on_insert || 'menu', after_title: S.after_title || 'menu' } } };
   if (current.kind === 'series') body.season = Number($('season').value);
   return body;
 }
@@ -526,7 +528,9 @@ async function planFromItem() {
     const r = await api('/api/plan/item', { server_id: serverId, item_id: current.id, season: current.kind === 'series' ? Number($('season').value) : null, disc_type: opt.disc_type, priority: opt.priority });
     plan = { kind: r.kind, title: r.title, subtitle: r.subtitle, entries: r.entries, order: r.entries.map((_, i) => i), sizes: r.discs.map((d) => d.length), labels: [] };
     initTracks(r);
-    $('makeMsg').textContent = ''; $('pTemplate').value = opt.template; $('pInsert').value = S.on_insert || 'menu'; location.hash = '#planner';
+    $('makeMsg').textContent = ''; $('pTemplate').value = opt.template; $('pInsert').value = S.on_insert || 'menu';
+    if (itemSpec && itemSpec.id === current.id) { plan.spec = clone(itemSpec.spec); $('pInsert').value = plan.spec.behaviour?.on_insert || $('pInsert').value; }
+    location.hash = '#planner';
   } catch (e) { $('makeMsg').textContent = e.message; }
 }
 function openMix() {
@@ -713,7 +717,7 @@ async function uploadArt(input) {
     const d = await r.json(); if (!r.ok) throw new Error(d.detail || r.statusText); setPicture(d);
   } catch (e) { $('bgMsg').textContent = e.message; }
 }
-function startFrom(id) { const t = templates.find((x) => x.id === id) || templates[0]; dspec = clone(t.spec); renderPanel(); redraw(); }
+function startFrom(id, changed = true) { const t = templates.find((x) => x.id === id) || templates[0]; dspec = clone(t.spec); renderPanel(); redraw(changed); }
 let dCtx = null;
 async function designFor(ctx) { dCtx = ctx; artList = null; location.hash = '#designer'; route(); await setupDesignCtx(); renderPanel(); loadDesignContent(); }
 async function setupDesignCtx() {
@@ -721,16 +725,19 @@ async function setupDesignCtx() {
   $('dSearch').value = dCtx ? (dCtx.entries ? (dCtx.title || 'Mix') : it.name) : '';
   $('dSeasonWrap').hidden = !(it && it.kind === 'series');
   if (it && it.kind === 'series') { $('dSeason').innerHTML = await seasonOptions(it.id); if (dCtx.season != null) $('dSeason').value = dCtx.season; }
-  $('dFor').hidden = !(dCtx && dCtx.fromPlan);
-  if (dCtx && dCtx.fromPlan) {
+  const linked = dCtx && (dCtx.fromPlan || dCtx.fromDisc);
+  $('dFor').hidden = !linked;
+  if (linked) {
     $('dFor').style.display = 'flex';
-    $('dFor').innerHTML = `<span>Designing the menu for <b>${esc(dCtx.title || it?.name || 'your discs')}</b></span><span class="row"><button class="small" onclick="location.hash='#planner'">Back to planner</button><button class="primary small" onclick="useDesign()">Use this design</button></span>`;
+    const back = dCtx.fromPlan ? `<button class="primary small" onclick="location.hash='#planner'">Done · back to the planner</button>`
+      : `<button class="primary small" onclick="location.hash='#disc'; showItemSpec()">Done · back to the disc</button>`;
+    $('dFor').innerHTML = `<span>Designing the menu for <b>${esc(dCtx.title || it?.name || 'your discs')}</b>. Every change is saved for ${dCtx.fromPlan ? 'these discs' : 'this disc'} as you go. <span class="good" id="dKept"></span></span><span class="row">${back}</span>`;
   } else $('dFor').style.display = 'none';
 }
-function useDesign() { if (plan) { plan.spec = clone(dspec); $('pInsert').value = dspec.behaviour?.on_insert || 'menu'; } location.hash = '#planner'; }
+function useDesign() { keepDesign(); location.hash = '#planner'; }
 function designPlan() {
   if (!plan) return;
-  if (plan.spec) dspec = clone(plan.spec); else startFrom($('pTemplate').value);
+  if (plan.spec) dspec = clone(plan.spec); else startFrom($('pTemplate').value, false);
   dspec.behaviour = { ...(dspec.behaviour || {}), on_insert: $('pInsert').value };
   if (plan.kind === 'mix') designFor({ fromPlan: true, title: $('pTitle').value || 'Mix', entries: plan.order.map((i) => ({ server_id: plan.entries[i].server_id, id: plan.entries[i].id })) });
   else designFor({ fromPlan: true, title: plan.title, item: current, season: plan.entries[0].season });
@@ -743,7 +750,7 @@ async function loadDesignContent() {
       { server_id: serverId, item_id: dCtx.item.id, season: dCtx.item.kind === 'series' && $('dSeason').value !== '' ? Number($('dSeason').value) : (dCtx.season ?? null) };
     dcontent = await api('/api/design/content', body);
     if (dCtx.entries && dspec && !dCtx.collageSet) { dCtx.collageSet = true; if (!plan?.spec) { dspec.background.kind = 'collage'; renderPanel(); } }
-    $('dMsg').textContent = ''; redraw();
+    $('dMsg').textContent = ''; redraw(false);
   } catch (e) { $('dMsg').textContent = e.message; }
 }
 let dsTimer;
@@ -759,7 +766,25 @@ async function designSearch() {
 }
 function pickDesign(i) { $('dResults').style.display = 'none'; designFor({ item: window._dFound[i], season: null }); }
 
-function redraw() { clearTimeout(dTimer); dTimer = setTimeout(drawNow, 250); }
+function redraw(changed = true) { if (changed) keepDesign(); clearTimeout(dTimer); dTimer = setTimeout(drawNow, 250); }
+// Changes in the designer are kept automatically for whatever it was opened from
+let itemSpec = null;  // { id, spec }: a custom design made from the "Make a disc" page
+function keepDesign() {
+  if (!dspec || !dCtx) return;
+  if (dCtx.fromPlan && plan) { plan.spec = clone(dspec); $('pInsert').value = dspec.behaviour?.on_insert || 'menu'; }
+  else if (dCtx.fromDisc && dCtx.item) itemSpec = { id: dCtx.item.id, spec: clone(dspec) };
+  const k = $('dKept'); if (k) k.textContent = '✓ Saved';
+}
+function showItemSpec() {
+  const on = itemSpec && current && itemSpec.id === current.id;
+  $('customNote').innerHTML = on ? `<span class="good">✓ Using your custom design.</span> <a href="#designer" onclick="designFromDisc(); return false" style="color:var(--accent)">Edit it</a> · <a href="#" onclick="itemSpec = null; showItemSpec(); return false" style="color:var(--accent)">Go back to the template</a>` : '';
+  $('designLine').hidden = !!on;
+}
+function designFromDisc() {
+  dspec = itemSpec && itemSpec.id === current.id ? clone(itemSpec.spec) : clone((templates.find((x) => x.id === opt.template) || templates[0]).spec);
+  dspec.behaviour = { ...(dspec.behaviour || {}), on_insert: dspec.behaviour?.on_insert || S.on_insert || 'menu' };
+  designFor({ fromDisc: true, item: current, season: current.kind === 'series' ? Number($('season').value) : null });
+}
 async function drawNow() {
   if (!dspec || !dcontent) return;
   try {
