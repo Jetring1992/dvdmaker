@@ -319,8 +319,9 @@ def burn_job(job_id: str):
         raise HTTPException(409, "put a blank disc in the drive first")
 
     def run():
+        ejected = False
         try:
-            job.state = "burning"
+            job.state, job.stage = "burning", "Burning"
             if s.booktype_dvdrom and "+R" in burn.media(device).kind:
                 burn.set_booktype_dvdrom(device)
             burn.burn(device, job.iso, s.burn_speed, progress=lambda f, sp: setattr(job, "progress", f))
@@ -331,6 +332,7 @@ def burn_job(job_id: str):
                     job.state, job.note = "done", ("Burned, but not checked: the drive's tray stayed open. "
                                                    "The disc is most likely fine; try it in a player.")
                     notify.send("done", "Disc burned", f"{job.title} is burned (not checked).")
+                    ejected = True  # tray is already open
                     return
                 job.stage = "Reading the disc back and comparing it with the image"
                 try:
@@ -341,7 +343,10 @@ def burn_job(job_id: str):
                     raise RuntimeError("the disc didn't read back correctly; try a new blank")
             if s.eject:
                 burn.eject(device)
+                ejected = True
             job.state = "done"
+            job.note = "Burned and checked. The disc is good." + (" Ejected." if ejected else "") if s.verify \
+                else "Burned." + (" Ejected." if ejected else "")
             notify.send("done", "Disc burned", f"{job.title} is burned and verified.")
             if s.tag_after_burn and job.server_id and job.item_id:
                 import asyncio
@@ -354,6 +359,9 @@ def burn_job(job_id: str):
         except Exception as e:
             job.state, job.error = "failed", str(e)[-2000:]
             notify.send("failed", "Burn failed", f"{job.title}: {job.error[-300:]}")
+        finally:
+            if s.eject and not ejected:  # a failed disc comes out too, ready for a fresh blank
+                burn.eject(device)
 
     threading.Thread(target=run, daemon=True).start()
     return job
