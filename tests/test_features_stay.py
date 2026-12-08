@@ -9,6 +9,7 @@ UI = (Path(__file__).parent.parent / "src" / "dvdmaker" / "ui.html").read_text()
 
 # every control on the page, by id
 CONTROLS = [
+    'movieQuality', 'mqText',
     'bgFile', 'bgMsg', 'bgUrl', 'customNote',
     'dArt', 'dBase', 'dCont', 'dFor',
     'dImg', 'dKept', 'dMeta', 'dMsg',

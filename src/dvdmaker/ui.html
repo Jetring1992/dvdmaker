@@ -153,6 +153,7 @@
       <div class="opts">
         <div><h3>DISC TYPE</h3><div class="pills" data-opt="disc_type" data-opts="dvd5:DVD-5 · 4.7 GB|dvd9:DVD-9 · 8.5 GB"></div></div>
         <div id="prioWrap"><h3>TV SEASONS</h3><div class="pills" data-opt="priority" data-opts="best:Best picture|balanced:Balanced|fewer:Fewer discs"></div></div>
+        <div id="movieQuality" hidden><h3>PICTURE QUALITY</h3><p id="mqText" style="margin:0"></p></div>
         <div><h3>SUBTITLES</h3><div class="pills" data-opt="subtitles" data-opts="true:Include|false:None"></div></div>
       </div>
       <h3 style="margin-top:18px">MENU</h3>
@@ -473,6 +474,8 @@ async function openItem(i) {
   renderPills();
   $('seasonWrap').hidden = current.kind !== 'series';  // [hidden] wins over any display style (see CSS)
   $('prioWrap').hidden = current.kind !== 'series';
+  $('movieQuality').hidden = current.kind === 'series';
+  movieQuality();
   if (current.kind === 'series') { $('season').innerHTML = await seasonOptions(current.id); $('season').onchange = loadEpisodes; }
   loadEpisodes();
   location.hash = '#disc'; route();
@@ -490,7 +493,7 @@ function renderPills() {
       : templates.map((t) => [t.id, (t.custom ? '★ ' : '') + t.name]);
     const cur = opt[key] ?? '';
     el.innerHTML = list.map(([v, l]) => `<button type="button" data-v="${esc(v)}" class="${v === cur ? 'on' : ''}" aria-pressed="${v === cur}">${esc(l)}</button>`).join('');
-    el.querySelectorAll('button').forEach((b) => b.onclick = () => { opt[key] = b.dataset.v; if (key === 'disc_type' && plan) renderPlan(); if (key === 'template' && itemSpec && current && itemSpec.id === current.id) { itemSpec = null; showItemSpec(); } renderPills(); });
+    el.querySelectorAll('button').forEach((b) => b.onclick = () => { opt[key] = b.dataset.v; if (key === 'disc_type' && plan) renderPlan(); if (key === 'disc_type') movieQuality(); if (key === 'template' && itemSpec && current && itemSpec.id === current.id) { itemSpec = null; showItemSpec(); } renderPills(); });
   });
   const t = templates.find((x) => x.id === opt.template);
   $('tplDesc').textContent = t ? t.description : '';
@@ -612,6 +615,27 @@ function defaultLabel(group, d) {
 function quality(mins) {
   const usable = (opt.disc_type === 'dvd9' ? 7850 : 4300) * 8 * 0.96, k = Math.min(8000, usable * 1000 / (mins * 60) - 508);
   return k >= 5000 ? ['Excellent', 'good'] : k >= 3500 ? ['Great', 'good'] : k >= 2500 ? ['Good', 'muted'] : k >= 1500 ? ['Fair', 'err'] : ['Too long', 'err'];
+}
+// A movie always gets the best picture that fits its disc; say what that is, and when DVD-9 would help
+function movieQuality() {
+  const el = $('mqText');
+  if (!el || !current || current.kind === 'series') return;
+  const mins = (current.duration || 0) / 60;
+  if (!mins) { el.innerHTML = '<span class="muted">Gets the best picture that fits the disc.</span>'; return; }
+  const was = opt.disc_type;
+  const at = (t) => { opt.disc_type = t; const q = quality(mins); opt.disc_type = was; return q; };
+  const [q5, c5] = at('dvd5'), [q9, c9] = at('dvd9');
+  const top = (q) => q === 'Excellent';
+  const use9 = `<a href="#" onclick="opt.disc_type='dvd9'; renderPills(); movieQuality(); return false" style="color:var(--accent)">Use DVD-9</a>`;
+  if (was === 'dvd9') {
+    el.innerHTML = `<span class="${c9}">${q9}</span> on DVD-9 (${Math.round(mins)} min).` +
+      (top(q5) ? ' <span class="muted">A DVD-5 would look the same.</span>' : '');
+  } else if (top(q5)) {
+    el.innerHTML = `<span class="${c5}">${q5}</span>: top DVD quality on DVD-5 (${Math.round(mins)} min).`;
+  } else {
+    el.innerHTML = `<span class="${c5}">${q5}</span> on DVD-5 (${Math.round(mins)} min is long for one layer). ` +
+      `${use9} for <span class="${c9}">${q9.toLowerCase()}</span> quality.`;
+  }
 }
 function dlHint() {
   const m = window.driveNow && window.driveNow.media, el = $('dlHint');
