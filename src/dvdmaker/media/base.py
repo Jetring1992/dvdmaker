@@ -67,6 +67,7 @@ class Item(BaseModel):
     subtitles: List[Stream] = Field(default_factory=list)
     chapters: List[ChapterInfo] = Field(default_factory=list)
     images: dict = Field(default_factory=dict)  # poster/backdrop/logo/thumb -> URL
+    aka: List[str] = Field(default_factory=list)  # other names to search by: original/sort title, folder name
     theme_song: Optional[str] = None  # URL
     child_count: Optional[int] = None
     parent_id: Optional[str] = None       # season of an episode / show of a season

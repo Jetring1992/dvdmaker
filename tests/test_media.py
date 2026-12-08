@@ -128,3 +128,29 @@ def test_plex_posters_are_fetched_resized():
     q = parse_qs(urlsplit(u).query)
     assert u.startswith("http://plex:32400/photo/:/transcode?")
     assert q["url"] == ["/library/metadata/9/thumb/170"] and q["width"] == ["300"] and q["X-Plex-Token"] == ["T"]
+
+
+def test_search_finds_titles_the_way_people_type_them():
+    from dvdmaker.media.search import matches, normalize
+
+    assert normalize("One Hundred and One Dalmatians") == "101 dalmatians"
+    assert normalize("Twenty Thousand Leagues") == "20000 leagues"
+    assert matches("101", ["One Hundred and One Dalmatians"])
+    assert matches("101 dal", ["One Hundred and One Dalmatians"])
+    assert matches("spiderman", ["Spider-Man: Into the Spider-Verse"])
+    assert matches("patchs", ["101 Dalmatians 2: Patch's London Adventure"])
+    assert matches("101", ["Something Else", "101 Dalmatians (1961)"])  # the folder name counts
+    assert matches("1961", ["One Hundred and One Dalmatians", "1961"])
+    assert not matches("102", ["One Hundred and One Dalmatians"])
+    assert matches("one", ["One Piece"]) and not matches("toy", ["Cars"])
+    assert matches("king 2", ["Swamp King 2", "2004"]) and not matches("king 2", ["Swamp King", "2001"])
+    assert matches("10", ["One Hundred and One Dalmatians"])  # still typing "101"
+
+
+def test_plex_items_carry_other_names():
+    from dvdmaker.media.plex import PlexServer
+
+    it = PlexServer("http://plex:32400", "T")._item({
+        "ratingKey": 7, "type": "movie", "title": "One Hundred and One Dalmatians", "titleSort": "101 Dalmatians",
+        "Media": [{"Part": [{"file": "/media/Movies Kids/101 Dalmatians (1961)/101 Dalmatians.mkv"}]}]})
+    assert "101 Dalmatians (1961)" in it.aka and "101 Dalmatians" in it.aka

@@ -97,6 +97,11 @@ class MenuAuthor:
     def _audio_source(self) -> Optional[str]:
         a = self.spec.audio
         if a.kind == AudioKind.THEME:
+            if not self.content.theme_song and not getattr(self, "_told_no_theme", False):
+                from dvdmaker.logs import log
+                log.warning("No theme song from the media server for %s, so the menus are silent. "
+                            "Pick 'Your own music' in the Menu Designer to add some.", self.content.title)
+                self._told_no_theme = True
             return self.content.theme_song
         if a.kind == AudioKind.FILE:
             return a.file

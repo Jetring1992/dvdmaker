@@ -162,9 +162,22 @@ async def libraries(server_id: str):
     return [x.model_dump() for x in await _server(server_id).libraries()]
 
 
+_lib_cache: Dict[tuple, tuple] = {}  # (server, library) -> (time, items)
+
+
 @app.get("/api/servers/{server_id}/libraries/{library_id}/items")
 async def items(server_id: str, library_id: str, search: Optional[str] = None):
-    return [x.model_dump() for x in await _server(server_id).items(library_id, search)]
+    """A library's titles. Searching is done here, not by the server: servers only match the exact
+    title, so '101' wouldn't find 'One Hundred and One Dalmatians'. This also matches numbers
+    written as words, other titles, the folder name and the year."""
+    from dvdmaker.media.search import matches
+
+    key = (server_id, library_id)
+    hit = _lib_cache.get(key)
+    if not hit or time.time() - hit[0] > 300 or not search:
+        _lib_cache[key] = hit = (time.time(), await _server(server_id).items(library_id))
+    found = hit[1] if not search else [x for x in hit[1] if matches(search, [x.name, *x.aka, str(x.year or "")])]
+    return [x.model_dump() for x in found]
 
 
 @app.get("/api/servers/{server_id}/items/{item_id}/children")
@@ -797,8 +810,17 @@ async def artwork(server_id: str, item_id: str):
     srv = next((x for x in config.load().servers if x.id == server_id), None)
     if not srv:
         raise HTTPException(404, "no such server")
+    client = _client(srv)
     try:
-        arts = await _client(srv).artwork(item_id)
+        it = await client.item(item_id)  # an episode or season: the show's artwork
+        if it.kind == "episode" and it.grandparent_id:
+            item_id = it.grandparent_id
+        elif it.kind == "season" and it.parent_id:
+            item_id = it.parent_id
+    except Exception:
+        pass
+    try:
+        arts = await client.artwork(item_id)
     except Exception as e:
         raise HTTPException(502, f"Couldn't get artwork: {e}")
     seen, out = set(), []
@@ -862,6 +884,33 @@ def download_logs():
 @app.get("/api/jobs/{job_id}/log")
 def job_log(job_id: str):
     return {"lines": logs.job_lines(job_id)}
+
+
+MUSIC_DIR = config.CONFIG_DIR / "music"
+
+
+@app.post("/api/music/upload")
+async def music_upload(request: Request, name: str = "music"):
+    """Upload menu music (MP3, M4A, FLAC, WAV...). Checked with ffprobe; kept in /config/music."""
+    import hashlib
+    import subprocess
+
+    data = await request.body()
+    if not data:
+        raise HTTPException(400, "No file was sent.")
+    if len(data) > 100 << 20:
+        raise HTTPException(400, "That file is too big (over 100 MB).")
+    MUSIC_DIR.mkdir(parents=True, exist_ok=True)
+    ext = (Path(name).suffix or ".audio").lower()[:6]
+    f = MUSIC_DIR / (hashlib.sha1(data).hexdigest()[:16] + ext)
+    f.write_bytes(data)
+    r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries", "stream=codec_name",
+                        "-of", "csv=p=0", str(f)], capture_output=True, text=True)
+    if r.returncode != 0 or not r.stdout.strip():
+        f.unlink(missing_ok=True)
+        raise HTTPException(400, "That isn't a sound file DVD Maker can play.")
+    log.info("Menu music uploaded: %s", name)
+    return {"path": str(f), "name": name}
 
 
 @app.get("/api/backgrounds/{name}")

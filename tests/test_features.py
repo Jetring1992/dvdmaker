@@ -136,3 +136,27 @@ def test_subtitles_start_hidden_unless_asked(art, tmp_path):
     assert "<fpc>subtitle = 0; " in a.vmgm_xml([])
     a.spec.behaviour.subtitles_on = True
     assert "<fpc>subtitle = 64; " in a.vmgm_xml([])
+
+
+def test_a_main_menu_picture_leaves_each_movie_its_own_art(art):
+    spec = MenuSpec.from_template("double_feature")
+    spec.background.kind = "image"
+    spec.background.image = str(art / "backdrop.jpg")
+    r = MenuRenderer(spec, _feature(art))
+    assert r.movie(0).spec.background.kind == "art" and r.spec.background.kind == "image"
+
+
+def test_music_upload(tmp_path, monkeypatch):
+    import subprocess
+
+    from fastapi.testclient import TestClient
+
+    from dvdmaker import api
+
+    monkeypatch.setattr(api, "MUSIC_DIR", tmp_path)
+    mp3 = tmp_path / "t.mp3"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=d=2", str(mp3)], check=True)
+    c = TestClient(api.app)
+    r = c.post("/api/music/upload?name=Theme.mp3", content=mp3.read_bytes())
+    assert r.status_code == 200 and r.json()["path"].endswith(".mp3") and r.json()["name"] == "Theme.mp3"
+    assert c.post("/api/music/upload?name=x.mp3", content=b"not music").status_code == 400

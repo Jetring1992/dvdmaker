@@ -76,7 +76,11 @@ class PlexServer:
             if img.get("type") == "clearLogo":
                 images["logo"] = self._url(img.get("url"))
         theme = d.get("theme") or d.get("grandparentTheme") or d.get("parentTheme")
+        where = part.get("file") or ((d.get("Location") or [{}])[0].get("path"))
+        folder = where.replace("\\", "/").rstrip("/").split("/")[-2 if part.get("file") else -1] if where else None
+        aka = [x for x in (d.get("originalTitle"), d.get("titleSort"), folder) if x]
         return Item(
+            aka=aka,
             id=str(d["ratingKey"]), kind=kind, name=d.get("title", ""), year=d.get("year"), overview=d.get("summary"),
             duration=(d.get("duration") or 0) / 1000, index=d.get("index"),
             parent_name=d.get("grandparentTitle") or d.get("parentTitle"), path=part.get("file"),

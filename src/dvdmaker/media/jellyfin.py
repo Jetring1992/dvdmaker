@@ -10,7 +10,7 @@ import httpx
 from dvdmaker.media.base import ChapterInfo, Item, Library, Stream
 
 TICKS = 10_000_000
-FIELDS = "Path,Overview,Chapters,MediaStreams,ProductionYear,RunTimeTicks,ChildCount,Tags,ImageTags,BackdropImageTags"
+FIELDS = "Path,OriginalTitle,SortName,Overview,Chapters,MediaStreams,ProductionYear,RunTimeTicks,ChildCount,Tags,ImageTags,BackdropImageTags"
 
 
 class JellyfinServer:
@@ -92,7 +92,11 @@ class JellyfinServer:
         chapters = [ChapterInfo(start=c.get("StartPositionTicks", 0) / TICKS, name=c.get("Name"),
                                 thumb=self._image(d["Id"], "Chapter", i) if c.get("ImageTag") else None)
                     for i, c in enumerate(d.get("Chapters") or [])]
+        where = (d.get("Path") or "").replace("\\", "/").rstrip("/")
+        folder = (where.split("/")[-2] if d.get("Type") in ("Movie", "Episode") else where.split("/")[-1]) if where else None
+        aka = [x for x in (d.get("OriginalTitle"), d.get("SortName"), folder) if x]
         return Item(
+            aka=aka,
             id=d["Id"], kind=kind, name=d.get("Name", ""), year=d.get("ProductionYear"), overview=d.get("Overview"),
             duration=(d.get("RunTimeTicks") or 0) / TICKS, index=d.get("IndexNumber"),
             parent_name=d.get("SeriesName"), path=d.get("Path"), width=width, height=height, hdr=hdr, fps=fps,

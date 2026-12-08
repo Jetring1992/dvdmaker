@@ -97,6 +97,7 @@
 <body>
 <div id="toasts" aria-live="polite"></div>
 <input type="file" id="bgFile" accept="image/*" hidden onchange="uploadArt(this)">
+<input type="file" id="musicFile" accept="audio/*,.mp3,.m4a,.flac,.wav,.ogg,.opus" hidden onchange="uploadMusic(this)">
 <header class="top">
   <button class="menu" id="menuBtn" aria-label="Show or hide the menu" aria-expanded="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
   <a class="brand" href="#library"><svg width="28" height="28" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="14" fill="none" stroke="#F5A524" stroke-width="2.5"/><circle cx="16" cy="16" r="4" fill="#F5A524"/></svg>DVD Maker</a>
@@ -733,7 +734,7 @@ function renderPanel() {
       field('EPISODES PER PAGE', pills('pages.episodes_per_page', P('4:4|6:6|8:8|12:12'))) +
       field('SCENE SELECTION', pills('pages.scenes', [[true, 'On'], [false, 'Off']])) + field('SCENES PER PAGE', pills('pages.scenes_per_page', P('4:4|6:6|8:8|12:12'))) +
       field('AUDIO & SUBTITLES PAGE', pills('pages.setup', [[true, 'When there’s a choice'], [false, 'Never']]))) +
-    section('Music', o(4, false), field('SOURCE', pills('audio.kind', P('theme:Theme song|clip:Sound of the motion clip|none:Silent'))) +
+    section('Music', o(4, false), field('SOURCE', pills('audio.kind', P('theme:Theme song|file:Your own music|clip:Sound of the motion clip|none:Silent'))) + musicHtml() +
       field(`VOLUME · ${Math.round(dspec.audio.volume * 100)}%`, `<input type="range" min="0" max="1" step="0.05" data-dr="audio.volume" value="${dspec.audio.volume}" aria-label="Volume">`) +
       field('LOOP LENGTH', pills('audio.length', P('15:15 s|30:30 s|60:60 s|90:90 s'))) + field('FADE', pills('audio.fade', [[true, 'Fade in and out'], [false, 'No fade']]))) +
     section('Behaviour', o(5, false), field('WHEN THE DISC GOES IN', pills('behaviour.on_insert', P('menu:Show menu|play:Autoplay first title, then menu|play_all:Autoplay everything, then menu'))) +
@@ -749,27 +750,62 @@ function renderPanel() {
   $('dPanel').querySelectorAll('[data-dr]').forEach((r) => r.oninput = () => { setp(dspec, r.dataset.dr, Number(r.value)); r.closest('div').querySelector('h3').textContent = r.closest('div').querySelector('h3').textContent.replace(/·.*/, '· ' + (r.dataset.dr === 'audio.volume' ? Math.round(r.value * 100) + '%' : r.value + (r.dataset.dr.endsWith('dim') ? '%' : ''))); redraw(); });
   $('dPanel').querySelectorAll('[data-dt]').forEach((t) => t.oninput = () => { setp(dspec, t.dataset.dt, t.value || (t.dataset.dt.startsWith('buttons.labels') ? undefined : null)); if (t.dataset.dt.startsWith('buttons.labels') && !t.value) delete dspec.buttons.labels[t.dataset.dt.split('.').pop()]; redraw(); });
 }
+// menu music: the server's theme song, or a file you upload
+function musicHtml() {
+  const a = dspec.audio, srvName = { plex: 'Plex', jellyfin: 'Jellyfin', emby: 'Emby' }[(servers.find((x) => x.id === serverId) || {}).kind] || 'Your media server';
+  let note = '';
+  if (a.kind === 'theme' && dcontent && !dcontent.theme_song)
+    note = `<p class="muted" style="margin:6px 0 0">${srvName} has no theme song for ${dCtx && dCtx.entries ? 'these titles' : 'this title'}, so the menu would be silent. Choose <b>Your own music</b> to add some.</p>`;
+  if (a.kind === 'file') note = `<div class="row" style="align-items:center; gap:8px; margin-top:8px"><button type="button" class="small" onclick="$('musicFile').click()">${a.file ? 'Change music' : 'Upload music'}</button><span class="muted" id="musicMsg">${a.file ? '♪ ' + esc(a.file_name || a.file.split('/').pop()) : 'MP3, M4A, FLAC or WAV'}</span></div>`;
+  return note ? field('', note) : '';
+}
+async function uploadMusic(input) {
+  const f = input.files[0]; input.value = ''; if (!f) return;
+  const m = $('musicMsg'); if (m) m.textContent = 'Uploading…';
+  try {
+    const r = await fetch('/api/music/upload?name=' + encodeURIComponent(f.name), { method: 'POST', body: f });
+    const d = await r.json(); if (!r.ok) throw new Error(d.detail || r.statusText);
+    dspec.audio.kind = 'file'; dspec.audio.file = d.path; dspec.audio.file_name = d.name; renderPanel(); redraw();
+  } catch (e) { if ($('musicMsg')) $('musicMsg').textContent = e.message; }
+}
 // background pictures: the server's other backgrounds/posters, an upload, or a link
 let artList = null, artFor = null;
 function pickerHtml() {
   const b = dspec.background, mine = b.kind === 'image' && b.image;
   const name = (servers.find((x) => x.id === serverId) || {}).kind || 'your server';
   const srvName = { plex: 'Plex', jellyfin: 'Jellyfin', emby: 'Emby' }[name] || 'your server';
-  const canList = dCtx && dCtx.item;
-  const grid = artList == null ? '' : artList.length ? `<div class="artgrid">${artList.map((a, i) => `<button type="button" class="art ${a.kind}${mine && b.from === a.url ? ' on' : ''}" onclick="useArt(${i})" title="${a.kind === 'poster' ? 'Poster' : 'Background'}" style="background-image:url('${esc(a.view)}')"></button>`).join('')}</div>`
-    : `<p class="muted" style="margin:6px 0 0">${srvName} has no other artwork for this title.</p>`;
+  const canList = dCtx && (dCtx.item || (dCtx.entries && dCtx.entries.length));
+  const groups = [...new Set((artList || []).map((a) => a.group || ''))];
+  const tile = (a, i) => `<button type="button" class="art ${a.kind}${mine && b.from === a.url ? ' on' : ''}" onclick="useArt(${i})" title="${esc((a.group ? a.group + ' · ' : '') + (a.kind === 'poster' ? 'Poster' : 'Background'))}" style="background-image:url('${esc(a.view)}')"></button>`;
+  const grid = artList == null ? '' : artList.length ? groups.map((g) => `${g ? `<h4 class="muted" style="margin:12px 0 0; font-size:13px">${esc(g)}</h4>` : ''}<div class="artgrid">${artList.map((a, i) => (a.group || '') === g ? tile(a, i) : '').join('')}</div>`).join('')
+    : `<p class="muted" style="margin:6px 0 0">${srvName} has no other artwork for ${dCtx && dCtx.entries ? 'these titles' : 'this title'}.</p>`;
+  const featNote = dCtx && dCtx.features ? '<p class="muted" style="margin:6px 0 0; font-size:13px">A picture here is for the main menu; each movie’s own menu keeps its own artwork.</p>' : '';
   return `${mine ? `<div class="row" style="align-items:center; gap:10px; margin-bottom:8px"><span class="art on" style="background-image:url('/api/backgrounds/${esc(b.image.split('/').pop())}'); width:96px"></span><span class="muted">Using your picture</span></div>` : ''}
     <div class="row" style="gap:8px; flex-wrap:wrap">
       ${canList ? `<button type="button" class="small" onclick="loadArt()">${artList == null ? `Show ${srvName} backgrounds & posters` : 'Refresh'}</button>` : ''}
       <button type="button" class="small" onclick="$('bgFile').click()">Upload a picture</button></div>
     <div class="row" style="gap:8px; margin-top:8px"><input id="bgUrl" placeholder="…or paste an image link" style="flex:1; min-width:0"><button type="button" class="small" onclick="linkArt()">Use link</button></div>
-    <p class="muted" id="bgMsg" style="margin:6px 0 0"></p>${grid}`;
+    <p class="muted" id="bgMsg" style="margin:6px 0 0"></p>${featNote}${grid}`;
 }
 async function loadArt() {
-  if (!dCtx?.item) return;
+  if (!dCtx) return;
   $('bgMsg').textContent = 'Getting artwork…';
-  try { artList = await api(`/api/servers/${serverId}/items/${dCtx.item.id}/artwork`); artFor = dCtx.item.id; renderPanel(); }
-  catch (e) { $('bgMsg').textContent = e.message; }
+  try {
+    if (dCtx.item) { artList = await api(`/api/servers/${serverId}/items/${dCtx.item.id}/artwork`); }
+    else {
+      // a double feature or mix: every title's artwork (episodes use their show's), grouped by title
+      const seen = new Set(), all = [];
+      const names = Object.fromEntries((plan ? plan.entries : mix).map((e) => [e.server_id + ':' + e.id, e.show || e.name]));
+      for (const e of dCtx.entries.slice(0, 8)) {
+        const group = names[e.server_id + ':' + e.id] || '';
+        if (seen.has(group)) continue; seen.add(group);
+        const list = await api(`/api/servers/${e.server_id}/items/${e.id}/artwork`).catch(() => []);
+        all.push(...list.map((a) => ({ ...a, group })));
+      }
+      artList = all;
+    }
+    renderPanel();
+  } catch (e) { $('bgMsg').textContent = e.message; }
 }
 function setPicture(r, from) { dspec.background.kind = 'image'; dspec.background.image = r.path; dspec.background.from = from || null; renderPanel(); redraw(); }
 async function useArt(i) {
@@ -826,7 +862,7 @@ async function loadDesignContent() {
       { server_id: serverId, item_id: dCtx.item.id, season: dCtx.item.kind === 'series' && $('dSeason').value !== '' ? Number($('dSeason').value) : (dCtx.season ?? null) };
     dcontent = await api('/api/design/content', body);
     if (dCtx.entries && !dCtx.features && dspec && !dCtx.collageSet) { dCtx.collageSet = true; if (!plan?.spec) { dspec.background.kind = 'collage'; renderPanel(); } }
-    $('dMsg').textContent = ''; redraw(false);
+    $('dMsg').textContent = ''; renderPanel(); redraw(false);
   } catch (e) { $('dMsg').textContent = e.message; }
 }
 let dsTimer;

@@ -283,7 +283,12 @@ class MenuRenderer:
             mc = DiscContent(title=t.name, year=t.year, synopsis=t.synopsis,
                              backdrop=t.backdrop or c.backdrop, poster=t.poster, logo=t.logo, theme_song=c.theme_song,
                              titles=[t], audio_tracks=c.audio_tracks, subtitle_tracks=c.subtitle_tracks)
-            cache[k] = MenuRenderer(self.spec, mc, movie_page=True)
+            spec = self.spec
+            if spec.background.kind in (BackgroundKind.IMAGE, BackgroundKind.COLLAGE):
+                # a picture chosen for the main menu; each movie's own menu keeps its own artwork
+                spec = spec.model_copy(deep=True)
+                spec.background.kind = BackgroundKind.ART
+            cache[k] = MenuRenderer(spec, mc, movie_page=True)
         return cache[k]
 
     def page_label(self, plan: PagePlan) -> str:
