@@ -224,6 +224,7 @@
       </div>
       <div class="panel" id="dPanel"></div>
     </div>
+    <div class="savebar" id="dCont" style="margin-top:12px; display:none; background:var(--card); border:1px solid var(--line); border-radius:14px; padding:10px 12px; box-shadow:0 8px 24px rgba(0,0,0,.45)"></div>
   </section>
 
   <!-- QUEUE -->
@@ -308,6 +309,8 @@
         </div>
         <div><h3>WHEN THE DISC GOES IN</h3><div class="pills" data-setpill="on_insert" data-opts="menu:Show menu|play:Autoplay first title|play_all:Autoplay everything"></div></div>
         <div><h3>WHEN AN EPISODE ENDS</h3><div class="pills" data-setpill="after_title" data-opts="menu:Back to menu|next:Next episode"></div></div>
+        <div><h3>SCENE MARKS</h3><div class="pills" data-setpill="scene_every" data-opts="0:Only the file's chapters|3:Every 3 min|5:Every 5 min|10:Every 10 min"></div>
+          <p class="muted" style="margin:6px 0 0; font-size:13px">Adds scenes through movies and episodes where the file has few chapters, placed on a cut between shots. Used by Scene Selection and the remote's skip buttons.</p></div>
       </div>
 
       <div class="card">
@@ -732,7 +735,11 @@ async function setupDesignCtx() {
     const back = dCtx.fromPlan ? `<button class="primary small" onclick="location.hash='#planner'">Done · back to the planner</button>`
       : `<button class="primary small" onclick="location.hash='#disc'; showItemSpec()">Done · back to the disc</button>`;
     $('dFor').innerHTML = `<span>Designing the menu for <b>${esc(dCtx.title || it?.name || 'your discs')}</b>. Every change is saved for ${dCtx.fromPlan ? 'these discs' : 'this disc'} as you go. <span class="good" id="dKept"></span></span><span class="row">${back}</span>`;
-  } else $('dFor').style.display = 'none';
+    $('dCont').style.display = 'flex';
+    $('dCont').innerHTML = `<span class="muted">Your changes are saved.</span>` + (dCtx.fromPlan
+      ? `<button class="primary" onclick="location.hash='#planner'">Continue to the planner →</button>`
+      : `<button class="primary" onclick="location.hash='#disc'; showItemSpec()">Continue to Make a disc →</button>`);
+  } else { $('dFor').style.display = 'none'; $('dCont').style.display = 'none'; }
 }
 function useDesign() { keepDesign(); location.hash = '#planner'; }
 function designPlan() {
@@ -936,7 +943,7 @@ function renderSetPills() {
     const key = el.dataset.setpill, cur = String(S[key] ?? '');
     el.innerHTML = el.dataset.opts.split('|').map((x) => { const i = x.indexOf(':'); const v = x.slice(0, i), l = x.slice(i + 1);
       return `<button type="button" class="${v === cur ? 'on' : ''}" aria-pressed="${v === cur}" data-v="${esc(v)}">${esc(l)}</button>`; }).join('');
-    el.querySelectorAll('button').forEach((b) => b.onclick = () => { S[key] = key === 'burn_speed' ? Number(b.dataset.v) : b.dataset.v; renderSetPills(); });
+    el.querySelectorAll('button').forEach((b) => b.onclick = () => { S[key] = typeof S[key] === 'number' || ['burn_speed', 'scene_every'].includes(key) ? Number(b.dataset.v) : b.dataset.v; renderSetPills(); });
   });
 }
 async function saveSettings() {

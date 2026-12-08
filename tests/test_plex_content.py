@@ -111,7 +111,12 @@ async def test_movie_from_plex_with_chapter_images(tmp_path, media, monkeypatch)
     real = content.resolve_path
     monkeypatch.setattr(content, "resolve_path", lambda p, m, root=str(media): real(p, m, root))
     [movie] = [i for i in await plex.find("Charade") if i.kind == "movie"]
-    c = await movie_content(plex, movie.id, tmp_path / "art")
+    c = await movie_content(plex, movie.id, tmp_path / "art", scene_every=0)  # only Plex's chapters
     assert c.titles[0].source.endswith("Charade.mkv")
     assert [ch.name for ch in c.titles[0].chapters] == ["Opening", "Paris"]
     assert all(ch.thumb for ch in c.titles[0].chapters)
+    # with automatic scene marks, Plex's named chapters stay and more are added between them, all with pictures
+    c = await movie_content(plex, movie.id, tmp_path / "art2", scene_every=300)
+    names = [ch.name for ch in c.titles[0].chapters]
+    assert "Opening" in names and "Paris" in names and len(names) > 2
+    assert all(ch.thumb for ch in c.titles[0].chapters if ch.name)  # (the test file is too short for the rest)

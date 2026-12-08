@@ -4,7 +4,7 @@
 
 **The opposite of [ARM](https://github.com/automatic-ripping-machine/automatic-ripping-machine):** pick something in your Jellyfin, Plex or Emby library and get a DVD that plays in any DVD player, with a menu you designed.
 
-> Status: early. The disc engine works end to end (menus → encode → author → ISO, tested in CI). The web UI is next; the [clickable UI demo](https://claude.ai/artifact/54sMgpQcQfx9sjvc2RY81o) shows where it's going.
+> Status: beta. Library, disc planner, menu designer, queue, burning and logs all work; tested in CI and on a real Unraid server. Screenshots are [below](#screenshots).
 
 ## What it does
 

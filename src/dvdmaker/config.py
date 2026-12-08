@@ -56,6 +56,7 @@ class Settings(BaseModel):
     template_home: str = "scrapbook"
     on_insert: str = "menu"
     after_title: str = "menu"
+    scene_every: int = 5  # minutes between automatic scene marks; 0 = only the file's own chapters
     # automation
     watch_enabled: bool = False
     watch_collection: Optional[str] = "To Burn"

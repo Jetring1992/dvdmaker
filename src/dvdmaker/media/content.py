@@ -103,10 +103,60 @@ def _track_label(lang: str, title: str, channels: int) -> str:
     return f"{name} {extra}".strip()
 
 
-async def _chapters(server: MediaServer, it: Item, src: str, art: Path, tag: str, every: float = 600.0) -> List[Chapter]:
-    """Chapters with thumbnails: the server's, else one every 10 minutes."""
-    starts = [(c.start, c.name, c.thumb) for c in it.chapters] or \
-        [(i * every, None, None) for i in range(max(1, int(it.duration // every) + (1 if it.duration % every > 60 else 0)))]
+def _keyframes_near(src: str, targets: List[float], window: float) -> List[float]:
+    """Keyframe times in the source near each target. Encoders put keyframes on scene cuts,
+    so these are where a new shot starts. Reads only small windows of the file, so it's quick."""
+    if not targets or not src or not os.path.exists(src):
+        return []
+    intervals = ",".join(f"{max(0.0, t - window):.2f}%+{2 * window:.2f}" for t in targets)
+    try:
+        r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-read_intervals", intervals,
+                            "-show_entries", "packet=pts_time,flags", "-of", "csv=p=0", src],
+                           capture_output=True, text=True, timeout=180)
+    except (subprocess.SubprocessError, OSError):
+        return []
+    out = []
+    for line in r.stdout.splitlines():
+        parts = line.split(",")
+        if len(parts) >= 2 and "K" in parts[1]:
+            try:
+                out.append(float(parts[0]))
+            except ValueError:
+                pass
+    return sorted(set(out))
+
+
+def scene_marks(src: str, duration: float, existing: List[tuple], every: float) -> List[tuple]:
+    """Scene points through the whole video: the file's/server's chapters, plus one about every
+    `every` seconds wherever they're further apart, each moved to the nearest shot change.
+
+    `existing` and the result are (start, name, thumb_url) tuples."""
+    marks = sorted(existing, key=lambda m: m[0]) or [(0.0, None, None)]
+    if marks[0][0] > 30:
+        marks.insert(0, (0.0, None, None))
+    if every <= 0 or duration <= 0:
+        return marks
+    end = max(duration - 90.0, marks[-1][0])  # no scene in the last minute and a half
+    bounds = [m[0] for m in marks if m[0] < end] + [end]
+    targets = []
+    for a, b in zip(bounds, bounds[1:]):
+        if b - a > every * 1.5:
+            k = round((b - a) / every)
+            targets += [a + j * (b - a) / k for j in range(1, k)]
+    if not targets:
+        return marks
+    window = min(20.0, every / 4)
+    keys = _keyframes_near(src, targets, window)
+    added = []
+    for t in targets:
+        near = min(keys, key=lambda k: abs(k - t), default=None)
+        added.append((near if near is not None and abs(near - t) <= window else t, None, None))
+    return sorted(marks + added, key=lambda m: m[0])
+
+
+async def _chapters(server: MediaServer, it: Item, src: str, art: Path, tag: str, every: float = 300.0) -> List[Chapter]:
+    """Scene points with thumbnails: the server's chapters plus automatic ones (see scene_marks)."""
+    starts = scene_marks(src, it.duration, [(c.start, c.name, c.thumb) for c in it.chapters], every)
     out = []
     for n, (start, name, thumb_url) in enumerate(starts, start=1):
         dest = art / f"{tag}-ch{n:02d}.jpg"
@@ -117,13 +167,18 @@ async def _chapters(server: MediaServer, it: Item, src: str, art: Path, tag: str
     return out
 
 
+def _episode_chapters(src: str, it: Item, every: float) -> List[Chapter]:
+    return [Chapter(start=st, name=n) for st, n, _ in
+            scene_marks(src, it.duration, [(c.start, c.name, None) for c in it.chapters], every)]
+
+
 async def movie_content(server: MediaServer, item_id: str, folder: str | Path,
-                        mappings: List[PathMapping] = (), max_audio: int = 2) -> DiscContent:
+                        mappings: List[PathMapping] = (), max_audio: int = 2, scene_every: float = 300.0) -> DiscContent:
     art = Path(folder)
     art.mkdir(parents=True, exist_ok=True)
     it = await server.item(item_id)
     src = resolve_path(it.path or "", list(mappings))
-    chapters = await _chapters(server, it, src, art, "movie")
+    chapters = await _chapters(server, it, src, art, "movie", scene_every)
     return DiscContent(
         title=it.name, year=str(it.year) if it.year else None, synopsis=it.overview,
         backdrop=await _fetch(server, it.images.get("backdrop"), art / "backdrop.jpg"),
@@ -137,7 +192,8 @@ async def movie_content(server: MediaServer, item_id: str, folder: str | Path,
 
 async def season_contents(server: MediaServer, show_id: str, season: int, folder: str | Path,
                           mappings: List[PathMapping] = (), disc_type: DiscType = DiscType.DVD5,
-                          priority: Priority = Priority.BALANCED, max_audio: int = 2) -> tuple[List[DiscContent], DiscPlan]:
+                          priority: Priority = Priority.BALANCED, max_audio: int = 2,
+                          scene_every: float = 300.0) -> tuple[List[DiscContent], DiscPlan]:
     """One DiscContent per disc for a season, split by the planner."""
     art = Path(folder)
     art.mkdir(parents=True, exist_ok=True)
@@ -160,7 +216,7 @@ async def season_contents(server: MediaServer, show_id: str, season: int, folder
         thumb = await _fetch(server, e.images.get("thumb"), art / f"e{e.index or 0:02d}.jpg") or \
             grab_frame(src, max(30.0, e.duration * 0.12), str(art / f"e{e.index or 0:02d}.jpg"), e.hdr)
         titles.append(DiscTitle(name=e.name, number=e.index, duration=e.duration, source=src, thumb=thumb,
-                                chapters=[Chapter(start=c.start, name=c.name) for c in e.chapters]))
+                                chapters=_episode_chapters(src, e, scene_every)))
     audio = episodes[0].audio[:max_audio] if episodes else []
     disc_plan = plan([t.duration for t in titles], disc_type, priority)
     contents = []
@@ -177,7 +233,7 @@ async def season_contents(server: MediaServer, show_id: str, season: int, folder
 
 async def entries_content(clients: dict, entries: List[tuple], folder: str | Path, mappings: List[PathMapping] = (),
                           title: Optional[str] = None, subtitle: Optional[str] = None, disc_index: int = 1,
-                          disc_count: int = 1, mix: bool = False) -> DiscContent:
+                          disc_count: int = 1, mix: bool = False, scene_every: float = 300.0) -> DiscContent:
     """A disc made of chosen episodes and/or movies: (server_id, item_id) pairs, possibly from several shows.
 
     Season discs get the show's artwork; mixes use the first item's artwork and number nothing.
@@ -186,7 +242,7 @@ async def entries_content(clients: dict, entries: List[tuple], folder: str | Pat
     art.mkdir(parents=True, exist_ok=True)
     items = [(sid, await clients[sid].item(iid)) for sid, iid in entries]
     if len(items) == 1 and items[0][1].kind in ("movie", "video") and not mix:
-        return await movie_content(clients[items[0][0]], items[0][1].id, art, mappings)
+        return await movie_content(clients[items[0][0]], items[0][1].id, art, mappings, scene_every=scene_every)
     first_sid, first = items[0]
     show = await clients[first_sid].item(first.grandparent_id) if first.kind == "episode" and first.grandparent_id else first
     titles = []
@@ -200,7 +256,7 @@ async def entries_content(clients: dict, entries: List[tuple], folder: str | Pat
         else:
             name = it.name
         titles.append(DiscTitle(name=name, number=None if mix else it.index, duration=it.duration, source=src, thumb=thumb,
-                                chapters=[Chapter(start=c.start, name=c.name) for c in it.chapters]))
+                                chapters=_episode_chapters(src, it, scene_every)))
     srv = clients[first_sid]
     return DiscContent(
         title=title or (show.name if not mix else "Mix"), subtitle=subtitle,

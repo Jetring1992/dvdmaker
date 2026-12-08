@@ -80,3 +80,39 @@ def test_plex_artwork_choices():
     assert arts[0]["url"].startswith("https://image.tmdb.org")
     assert arts[1]["url"].endswith("&X-Plex-Token=T") and arts[1]["selected"]
     assert arts[2]["url"] == "http://plex:32400/library/metadata/5/thumb/1?X-Plex-Token=T"
+
+
+def test_scene_marks_fill_the_gaps(monkeypatch):
+    from dvdmaker.media import content
+
+    # a 100-minute film whose file only marks the start and the end credits
+    monkeypatch.setattr(content, "_keyframes_near", lambda src, ts, w: [t + 3.2 for t in ts])
+    marks = content.scene_marks("film.mkv", 6000, [(0.0, None, None), (5700.0, "End Credits", None)], 300)
+    starts = [m[0] for m in marks]
+    assert starts[0] == 0 and marks[-1] == (5700.0, "End Credits", None)
+    assert 18 <= len(marks) <= 21
+    gaps = [b - a for a, b in zip(starts, starts[1:])]
+    assert max(gaps) < 330 and min(gaps) > 270
+    assert abs(starts[1] - (300 + 3.2)) < 15  # moved onto the nearby shot change
+    # off: just the file's chapters
+    assert content.scene_marks("film.mkv", 6000, [(0.0, None, None)], 0) == [(0.0, None, None)]
+    # a 22-minute episode with no chapters gets about one every 5 minutes
+    ep = content.scene_marks("ep.mkv", 1320, [], 300)
+    assert [round(m[0]) for m in ep] == [0, 311, 618, 926]  # 1230 s split in 4, each + 3.2 s
+
+
+def test_keyframes_found_in_a_real_file(tmp_path):
+    import shutil
+    import subprocess
+
+    import pytest
+
+    from dvdmaker.media import content
+
+    if not shutil.which("ffmpeg"):
+        pytest.skip("no ffmpeg")
+    f = tmp_path / "v.mkv"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=320x180:r=24:d=120",
+                    "-c:v", "mpeg4", "-g", "48", str(f)], check=True)  # a keyframe every 2 s
+    keys = content._keyframes_near(str(f), [30.0, 61.0], 5)
+    assert 30.0 in keys and 60.0 in keys and 62.0 in keys and all(24 <= k <= 67 for k in keys)

@@ -526,9 +526,9 @@ def _run_make(job: Job, req: MakeRequest):
                 if req.season is None:
                     raise RuntimeError(f"{it.name} is a TV show: enter a season number.")
                 contents, _ = await season_contents(server, it.id, req.season, folder, s.path_mappings,
-                                                    req.disc_type, req.priority)
+                                                    req.disc_type, req.priority, scene_every=s.scene_every * 60)
                 return contents
-            return [await movie_content(server, it.id, folder, s.path_mappings)]
+            return [await movie_content(server, it.id, folder, s.path_mappings, scene_every=s.scene_every * 60)]
 
         contents = asyncio.run(gather())
         spec = resolve_spec(req.template, req.menu)
@@ -813,7 +813,7 @@ async def design_content(req: DesignLoad):
             try:
                 c = await entries_content(clients, [(e.get("server_id") or s.servers[0].id, e["id"]) for e in req.entries[:24]],
                                           config.WORK_DIR / "art" / ("mix-" + uuid.uuid4().hex[:8]), s.path_mappings,
-                                          title=req.title or "Mix", mix=True)
+                                          title=req.title or "Mix", mix=True, scene_every=s.scene_every * 60)
             except FileNotFoundError as e:
                 raise HTTPException(404, str(e))
             _design_cache[key] = c
@@ -834,10 +834,11 @@ async def design_content(req: DesignLoad):
             if season is None:
                 seasons = sorted((x.index for x in await server.children(it.id) if x.kind == "season" and x.index is not None))
                 season = next((n for n in seasons if n > 0), seasons[0] if seasons else 1)
-            contents, _ = await season_contents(server, it.id, season, folder, s.path_mappings)
+            contents, _ = await season_contents(server, it.id, season, folder, s.path_mappings,
+                                                scene_every=s.scene_every * 60)
             c = contents[0]
         else:
-            c = await movie_content(server, it.id, folder, s.path_mappings)
+            c = await movie_content(server, it.id, folder, s.path_mappings, scene_every=s.scene_every * 60)
     except FileNotFoundError as e:
         raise HTTPException(404, str(e))
     if len(c.audio_tracks) < 2 and not c.subtitle_tracks:
@@ -1083,7 +1084,8 @@ def _run_build(job: Job, req: BuildRequest, n: int):
             c = asyncio.run(entries_content(clients, [(e.get("server_id") or s.servers[0].id, e["id"]) for e in disc.entries],
                                             config.WORK_DIR / "art" / name, s.path_mappings,
                                             title=req.title or None, subtitle=req.subtitle, disc_index=n,
-                                            disc_count=len(req.discs), mix=req.kind == "mix"))
+                                            disc_count=len(req.discs), mix=req.kind == "mix",
+                                            scene_every=s.scene_every * 60))
             spec = resolve_spec(req.template, req.menu)
 
             def progress(stage, frac):
