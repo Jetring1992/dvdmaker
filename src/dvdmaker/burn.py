@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import ctypes
 import os
 import re
 import subprocess
+import tempfile
 from dataclasses import dataclass
 from typing import Callable, List, Optional
 
@@ -163,7 +165,8 @@ class Check(BaseModel):
     read: int = 0        # bytes read back from the disc
     size: int = 0        # bytes in the image
     differ_at: Optional[int] = None  # first byte that doesn't match, if any
-    how: str = ""        # "drive" (block device) or "direct" (SCSI generic)
+    how: str = ""        # "drive" (block device), "direct" (READ commands) or "sg_dd"
+    error: Optional[str] = None  # why the read stopped early, as the drive or tool said it
 
     @property
     def complete(self) -> bool:
@@ -202,39 +205,150 @@ def _flush(device: str) -> None:
         pass
 
 
+class _SgIoHdr(ctypes.Structure):
+    """Linux's sg_io_hdr: one SCSI command sent straight to the drive (the SG_IO ioctl)."""
+    _fields_ = [("interface_id", ctypes.c_int), ("dxfer_direction", ctypes.c_int),
+                ("cmd_len", ctypes.c_ubyte), ("mx_sb_len", ctypes.c_ubyte), ("iovec_count", ctypes.c_ushort),
+                ("dxfer_len", ctypes.c_uint), ("dxferp", ctypes.c_void_p), ("cmdp", ctypes.c_void_p),
+                ("sbp", ctypes.c_void_p), ("timeout", ctypes.c_uint), ("flags", ctypes.c_uint),
+                ("pack_id", ctypes.c_int), ("usr_ptr", ctypes.c_void_p), ("status", ctypes.c_ubyte),
+                ("masked_status", ctypes.c_ubyte), ("msg_status", ctypes.c_ubyte), ("sb_len_wr", ctypes.c_ubyte),
+                ("host_status", ctypes.c_ushort), ("driver_status", ctypes.c_ushort), ("resid", ctypes.c_int),
+                ("duration", ctypes.c_uint), ("info", ctypes.c_uint)]
+
+
+SG_IO = 0x2285
+_SENSE_KEYS = {1: "recovered error", 2: "drive not ready", 3: "unreadable spot on the disc (medium error)",
+               4: "drive hardware error", 5: "the drive refused the read (illegal request)", 6: "disc was changed",
+               7: "disc is protected", 0xB: "read was interrupted"}
+
+
+def read10(lba: int, blocks: int) -> bytes:
+    """A SCSI READ(10) command: read `blocks` 2048-byte sectors starting at `lba`."""
+    return bytes([0x28, 0]) + lba.to_bytes(4, "big") + bytes([0]) + blocks.to_bytes(2, "big") + bytes([0])
+
+
+def sense_text(sense: bytes) -> str:
+    if len(sense) < 3:
+        return "no details from the drive"
+    if sense[0] & 0x7F in (0x72, 0x73):  # descriptor format
+        key, asc, ascq = sense[1] & 0xF, sense[2], sense[3] if len(sense) > 3 else 0
+    else:
+        key, asc, ascq = sense[2] & 0xF, sense[12] if len(sense) > 12 else 0, sense[13] if len(sense) > 13 else 0
+    return f"{_SENSE_KEYS.get(key, f'sense key {key}')} (ASC {asc:02X}h/{ascq:02X}h)"
+
+
+class DirectReader:
+    """Reads the disc with READ commands sent straight to the drive (SG_IO), so Linux's idea of
+    the disc's size doesn't matter. After a burn with the tray kept shut, Linux still thinks
+    the disc is the empty blank and stops a normal read after one block; the drive itself knows better."""
+
+    CHUNK = 32  # sectors per command (64 KB)
+
+    def __init__(self, device: str, size: int, ioctl=None):
+        import fcntl
+
+        self.fd = os.open(device, os.O_RDONLY | os.O_NONBLOCK)
+        self.size, self.lba, self.buf = size, 0, b""
+        self.ioctl = ioctl or fcntl.ioctl
+        self.error: Optional[str] = None
+
+    def _command(self, lba: int, n: int) -> bytes:
+        cdb = ctypes.create_string_buffer(read10(lba, n), 10)
+        data = ctypes.create_string_buffer(n * 2048)
+        sense = ctypes.create_string_buffer(32)
+        hdr = _SgIoHdr(interface_id=ord("S"), dxfer_direction=-3, cmd_len=10, mx_sb_len=32,  # -3: from the drive
+                       dxfer_len=n * 2048, dxferp=ctypes.addressof(data), cmdp=ctypes.addressof(cdb),
+                       sbp=ctypes.addressof(sense), timeout=60_000)
+        self.ioctl(self.fd, SG_IO, hdr)
+        if hdr.status or hdr.host_status or (hdr.driver_status & 0xF):
+            raise OSError(f"the drive reported {sense_text(sense.raw[:hdr.sb_len_wr])} at sector {lba}")
+        return data.raw[: n * 2048 - max(0, hdr.resid)]
+
+    def read(self, n: int) -> bytes:
+        total = (self.size + 2047) // 2048
+        while len(self.buf) < n and self.lba < total:
+            k = min(self.CHUNK, total - self.lba)
+            try:
+                got = self._command(self.lba, k)
+            except OSError as e:
+                self.error = str(e)
+                break
+            if not got:
+                break
+            self.buf += got
+            self.lba += len(got) // 2048
+        out, self.buf = self.buf[:n], self.buf[n:]
+        return out
+
+    def close(self):
+        os.close(self.fd)
+
+
+def _describe(c: "Check") -> str:
+    return ("matches" if c.ok else f"differs at byte {c.differ_at}" if c.differ_at is not None
+            else "stopped early" + (f": {c.error}" if c.error else ""))
+
+
 def verify(device: str, iso: str, progress: Optional[Callable[[float], None]] = None,
            generic: Optional[str] = None) -> Check:
-    """Read the burned disc back and compare it with the image, byte for byte.
+    """Read the burned disc back and compare it with the image, byte for byte, before it's ejected.
 
-    Reads through the normal drive first. Linux can keep the blank disc's size after a burn
-    (no tray reload), which cuts the read short; then it reads straight from the drive
-    through its SCSI generic device (/dev/sg*), which doesn't depend on that."""
+    1. The normal way, through /dev/sr0, after flushing Linux's cached view of the disc.
+    2. If Linux cuts that short (it can still think the disc is the empty blank, since the tray
+       wasn't reloaded), READ commands sent straight to the drive, which don't depend on that.
+    3. Last, sg_dd through the drive's SCSI generic device, with its error message kept."""
     from dvdmaker.logs import log
 
     size = os.path.getsize(iso)
-    log.info("Checking the disc: reading %s bytes back from %s", size, device)
+    log.info("Checking the disc before ejecting it: reading %s bytes back from %s", size, device)
     _flush(device)
-    with open(device, "rb", buffering=0) as f:
-        first = _compare(f, iso, size, progress)
-    first.how = "drive"
-    log.info("Read back through %s: %s bytes, %s", device, first.read,
-             "matches" if first.ok else f"differs at byte {first.differ_at}" if first.differ_at is not None
-             else "stopped early")
-    if first.ok or first.differ_at is not None or not generic or not os.path.exists(generic):
-        return first
-    log.info("Reading again straight from the drive through %s", generic)
-    proc = subprocess.Popen(["sg_dd", f"if={generic}", "bs=2048", f"count={size // 2048}", "of=-"],
-                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    tries: List[Check] = []
     try:
-        second = _compare(proc.stdout, iso, size, progress)
-    finally:
-        proc.kill()
-        proc.wait()
-    second.how = "direct"
-    log.info("Read back through %s: %s bytes, %s", generic, second.read,
-             "matches" if second.ok else f"differs at byte {second.differ_at}" if second.differ_at is not None
-             else "stopped early")
-    return second if second.read >= first.read else first
+        with open(device, "rb", buffering=0) as f:
+            c = _compare(f, iso, size, progress)
+    except OSError as e:
+        c = Check(ok=False, size=size, error=e.strerror or str(e))
+    c.how = "drive"
+    log.info("Read back through %s: %s bytes, %s", device, c.read, _describe(c))
+    tries.append(c)
+
+    if not (c.ok or c.differ_at is not None):
+        log.info("Reading straight from the drive with direct read commands")
+        try:
+            r = DirectReader(device, size)
+            try:
+                c = _compare(r, iso, size, progress)
+                c.error = r.error
+            finally:
+                r.close()
+        except OSError as e:
+            c = Check(ok=False, size=size, error=f"couldn't send read commands: {e.strerror or e}")
+        c.how = "direct"
+        (log.info if c.ok or c.differ_at is not None else log.warning)(
+            "Direct read: %s bytes, %s", c.read, _describe(c))
+        tries.append(c)
+
+    if not (c.ok or c.differ_at is not None) and generic and os.path.exists(generic):
+        log.info("Reading again with sg_dd through %s", generic)
+        err = tempfile.TemporaryFile()
+        proc = subprocess.Popen(["sg_dd", f"if={generic}", "bs=2048", f"count={size // 2048}", "of=-"],
+                                stdout=subprocess.PIPE, stderr=err)
+        try:
+            c = _compare(proc.stdout, iso, size, progress)
+        finally:
+            proc.kill()
+            proc.wait()
+        err.seek(0)
+        msg = err.read().decode("utf-8", "replace").strip()
+        if not (c.ok or c.differ_at is not None):
+            c.error = msg.splitlines()[-1] if msg else f"sg_dd exit {proc.returncode}"
+        c.how = "sg_dd"
+        (log.info if c.ok or c.differ_at is not None else log.warning)(
+            "sg_dd read: %s bytes, %s%s", c.read, _describe(c), f"\n{msg[-1500:]}" if msg and not c.ok else "")
+        tries.append(c)
+
+    return max(tries, key=lambda t: (t.ok, t.differ_at is not None, t.read))
 
 
 def disc_readable(device: str) -> bool:

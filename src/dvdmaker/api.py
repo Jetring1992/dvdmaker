@@ -439,7 +439,9 @@ def burn_job(job_id: str, confirm: bool = False):
                                        f"(of {gb(chk.size)}). Try a new blank, or a slower burn speed in Settings.")
                 if not chk.ok:
                     unchecked = (f"Burned, but only {gb(chk.read)} of {gb(chk.size)} could be read back, so the "
-                                 "check couldn't finish. Everything that was read matched. Try the disc in a player.")
+                                 "check couldn't finish" + (f" ({chk.error})" if chk.error else "") +
+                                 ". Everything that was read matched. Try the disc in a player, or press Check "
+                                 "under Disc images later.")
             if s.eject:
                 burn.eject(device)
                 ejected = True
@@ -653,6 +655,47 @@ def burn_iso(req: BurnISO):
     except HTTPException:
         _jobs.pop(job.id, None)
         raise
+
+
+@app.post("/api/isos/{name}/check", response_model=Job)
+def check_disc(name: str):
+    """Compare a burned disc in the drive with its image, then eject it."""
+    iso = config.OUTPUT_DIR / Path(name).name
+    if not iso.exists():
+        raise HTTPException(404, "no such disc image")
+    s = config.load()
+    device = s.drive or (burn.drives()[0].device if burn.drives() else None)
+    if not device:
+        raise HTTPException(409, "no DVD drive found")
+    media = burn.media(device)
+    if not media.present or media.blank:
+        raise HTTPException(409, "put the burned disc in the drive first")
+    job = Job(id=uuid.uuid4().hex[:10], title=f"Check {iso.name}", created=time.time(), iso=str(iso), state="verifying",
+              stage="Reading the disc and comparing it with the image")
+    _jobs[job.id] = job
+
+    def run():
+        generic = next((d.generic for d in burn.drives() if d.device == device), None)
+        try:
+            chk = burn.verify(device, str(iso), generic=generic,
+                              progress=lambda f: (setattr(job, "progress", f), _track(job, "verify", f)))
+        except OSError as e:
+            job.state, job.error = "failed", f"couldn't read the disc ({e.strerror or e})"
+            return
+        gb = lambda b: f"{b / 1e9:.2f} GB"
+        if chk.ok:
+            job.state, job.note = "done", "The disc matches its image exactly. It's good."
+        elif chk.differ_at is not None:
+            job.state, job.error = "failed", (f"The disc doesn't match: it differs {gb(chk.differ_at)} in "
+                                              f"(of {gb(chk.size)}). Burn a new one.")
+        else:
+            job.state, job.error = "failed", (f"Only {gb(chk.read)} of {gb(chk.size)} could be read"
+                                              + (f": {chk.error}" if chk.error else "") + ". Everything read matched.")
+        if s.eject:
+            burn.eject(device)
+
+    threading.Thread(target=_logged, args=(job, run), daemon=True).start()
+    return job
 
 
 @app.get("/api/isos")

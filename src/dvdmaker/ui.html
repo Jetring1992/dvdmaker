@@ -242,7 +242,7 @@
     <div class="card"><div class="row" style="justify-content:space-between; align-items:center; margin-bottom:12px"><h2 style="margin:0">Encoding &amp; burning</h2><button class="small" onclick="clearJobs()">Clear finished</button></div><div id="jobs"><p class="muted">Nothing yet.</p></div></div>
     <div class="card" style="margin-top:18px">
       <h2>Disc images</h2>
-      <p class="muted">Put a blank disc in the drive, then press Burn. Every disc is read back and checked, then ejected.</p>
+      <p class="muted">Put a blank disc in the drive, then press Burn. Every disc is read back and checked before it's ejected. To check a disc you burned earlier, put it in and press Check.</p>
       <div id="isos"></div>
     </div>
   </section>
@@ -933,6 +933,11 @@ function announce(jobs) {
     const was = jobStates[j.id];
     if (!was || was === j.state || ['done', 'failed', 'cancelled'].includes(was)) continue;
     const burning = ['burning', 'verifying'].includes(was);
+    if ((j.title || '').startsWith('Check ')) {
+      if (j.state === 'done') toast('Disc checked', j.note || 'The disc matches its image.');
+      else if (j.state === 'failed') toast('Check failed', `${j.title}: ${(j.error || '').slice(0, 200)}`, true);
+      continue;
+    }
     if (j.state === 'done') toast(burning ? 'Disc burned' : 'Disc image ready', burning ? (j.note || `${j.title} burned and checked.`) : `${j.title} is ready. Put a blank disc in and press Burn.`);
     else if (j.state === 'failed') toast(burning ? 'Burn failed' : 'Build failed', `${j.title}: ${(j.error || '').slice(0, 160)}`, true);
   }
@@ -964,7 +969,10 @@ async function refresh() {
     else if (j) $('makeMsg').textContent = j.stage || 'Working…';
   }
   const isos = await api('/api/isos').catch(() => []);
-  $('isos').innerHTML = isos.map((i) => `<div class="line"><span>${esc(i.name)} <span class="muted">· ${i.gb} GB</span></span><span class="row" style="gap:8px"><button class="small" onclick="deleteIso('${esc(i.name)}')">Delete</button><button class="primary small" onclick="burn('${esc(i.name)}')">Burn</button></span></div>`).join('') || '<p class="muted">None yet.</p>';
+  $('isos').innerHTML = isos.map((i) => `<div class="line"><span>${esc(i.name)} <span class="muted">· ${i.gb} GB</span></span><span class="row" style="gap:8px"><button class="small" onclick="deleteIso('${esc(i.name)}')">Delete</button><button class="small" onclick="checkDisc('${esc(i.name)}')" title="Put a disc you burned from this image in the drive, and compare it">Check</button><button class="primary small" onclick="burn('${esc(i.name)}')">Burn</button></span></div>`).join('') || '<p class="muted">None yet.</p>';
+}
+async function checkDisc(iso) {
+  try { await api(`/api/isos/${encodeURIComponent(iso)}/check`, null, 'POST'); refresh(); } catch (e) { alert(e.message); }
 }
 async function burn(iso, confirm = false) {
   const r = await fetch('/api/burn', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ iso, confirm }) });
