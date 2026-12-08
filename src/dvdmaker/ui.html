@@ -792,7 +792,7 @@ async function removeJob(id, state) {
   if (['menus', 'encoding', 'authoring'].includes(state) && !confirm('Stop this disc? The work done so far is thrown away.')) return;
   try { await api(`/api/jobs/${id}`, null, 'DELETE'); refresh(); } catch (e) { alert(e.message); }
 }
-async function clearJobs() { await api('/api/jobs/clear'); refresh(); }
+async function clearJobs() { try { await api('/api/jobs/clear', null, 'POST'); } catch (e) { alert(e.message); } refresh(); }
 async function deleteIso(name) { if (!confirm(`Delete ${name}?`)) return; try { await api(`/api/isos/${encodeURIComponent(name)}`, null, 'DELETE'); refresh(); } catch (e) { alert(e.message); } }
 const STATE = { cancelled: 'Cancelled', queued: 'Queued', menus: 'Working', encoding: 'Encoding', authoring: 'Authoring', waiting_for_disc: 'Waiting for disc', burning: 'Burning', verifying: 'Verifying', done: 'Done', failed: 'Failed' };
 // ---------- logs
@@ -926,8 +926,8 @@ async function saveSettings() {
   try { await api('/api/settings', S, 'PUT'); loadLibs(); $('saveMsg').innerHTML = '<span class="good">Saved.</span>'; setTimeout(() => $('saveMsg').textContent = '', 3000); }
   catch (e) { $('saveMsg').innerHTML = `<span class="err">${esc(e.message)}</span>`; }
 }
-async function testNotify() { await saveSettings(); try { await api('/api/notify/test'); $('notifyMsg').innerHTML = '<span class="good">Sent. Check your phone.</span>'; } catch (e) { $('notifyMsg').innerHTML = `<span class="err">${esc(e.message)}</span>`; } }
-async function cleanNow(all) { if (all && !confirm('Delete every disc image?')) return; const r = await api('/api/storage/clean' + (all ? '?all_images=true' : '')); alert(`Removed ${r.removed_images} disc image(s) and leftover work files.`); loadSettingsView(); }
+async function testNotify() { await saveSettings(); try { await api('/api/notify/test', null, 'POST'); $('notifyMsg').innerHTML = '<span class="good">Sent. Check your phone.</span>'; } catch (e) { $('notifyMsg').innerHTML = `<span class="err">${esc(e.message)}</span>`; } }
+async function cleanNow(all) { if (all && !confirm('Delete every disc image?')) return; const r = await api('/api/storage/clean' + (all ? '?all_images=true' : ''), null, 'POST'); alert(`Removed ${r.removed_images} disc image(s) and leftover work files.`); loadSettingsView(); }
 
 async function init() {
   let navOpen = true; try { navOpen = localStorage.getItem('navOpen') !== '0'; } catch (e) {}
