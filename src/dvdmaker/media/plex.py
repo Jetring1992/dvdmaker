@@ -24,7 +24,11 @@ class PlexServer:
         return r.json()["MediaContainer"]
 
     def _url(self, path: Optional[str]) -> Optional[str]:
-        return f"{self.base}{path}?X-Plex-Token={self.token}" if path else None
+        if not path:
+            return None
+        if path.startswith("http"):
+            return path
+        return f"{self.base}{path}{'&' if '?' in path else '?'}X-Plex-Token={self.token}"
 
     async def ping(self) -> str:
         c = await self._get("/")
@@ -97,6 +101,20 @@ class PlexServer:
     async def item(self, item_id: str) -> Item:
         c = await self._get(f"/library/metadata/{item_id}", includeChapters=1)
         return self._item(c["Metadata"][0])
+
+    async def artwork(self, item_id: str) -> List[dict]:
+        """Every background and poster Plex has for the item (the alternatives in Plex's 'Edit' dialog)."""
+        out: List[dict] = []
+        for kind, ep in (("backdrop", "arts"), ("poster", "posters")):
+            try:
+                c = await self._get(f"/library/metadata/{item_id}/{ep}")
+            except Exception:
+                continue
+            for m in c.get("Metadata", [])[:40]:
+                u = self._url(m.get("thumb") or m.get("key"))
+                if u and not u.startswith("metadata://"):
+                    out.append({"kind": kind, "url": u, "selected": bool(m.get("selected"))})
+        return out
 
     async def download(self, url: str, dest: str) -> str:
         async with self.client.stream("GET", url) as r:

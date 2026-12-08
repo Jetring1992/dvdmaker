@@ -49,14 +49,22 @@ dvdmaker disc content.json --template cinematic --iso movie.iso
 
 See [ROADMAP.md](ROADMAP.md) for what is coming, including Blu-ray.
 
+## Screenshots
+
+| Plan discs | Design menus |
+|---|---|
+| ![Disc Planner](docs/screenshots/planner.png) | ![Menu Designer](docs/screenshots/designer.png) |
+
 ## Install on Unraid
 
-Use the template in `unraid/dvdmaker.xml` (Community Applications listing to follow). You map:
+Search for **DVD Maker** in Community Applications. Until the listing is live, save
+[`templates/dvdmaker.xml`](templates/dvdmaker.xml) to `/boot/config/plugins/dockerMan/templates-user/my-DVD-Maker.xml`
+and add the container from **Docker → Add Container → Template**. You map:
 
-- `/config`: settings
+- `/config`: settings, saved designs and uploaded menu pictures
 - `/media`: your media share, **read-only**
 - `/work`: scratch space, about 10–15 GB per disc; put it on cache/SSD
-- `/output`: finished disc images
+- `/output`: finished disc images (the template suggests `/mnt/user/media/DVD Images`)
 - your drive: `/dev/sr0` **and** its `/dev/sg*` (run `lsscsi -g` on the Unraid console)
 - `/dev/dri` for Intel Quick Sync, or `--runtime=nvidia` for NVIDIA
 
@@ -68,7 +76,7 @@ Docker Compose users: see `docker-compose.yml`.
 pip install -e '.[dev]'
 sh scripts/fetch_fonts.sh ./fonts && export DVDMAKER_FONT_DIR=$PWD/fonts
 pytest                     # the end-to-end disc test needs ffmpeg, dvdauthor, spumux, genisoimage
-dvdmaker serve             # API on :8080 (docs at /docs)
+dvdmaker serve             # web interface on :8080 (API docs at /docs)
 ```
 
 Layout:

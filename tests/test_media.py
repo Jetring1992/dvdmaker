@@ -59,3 +59,24 @@ async def test_plex_parses_items():
     [m] = await s.items("1")
     assert m.path == "/movies/Charade.mkv" and m.duration == 6780 and m.fps == pytest.approx(23.976)
     assert m.images["backdrop"].endswith("/a?X-Plex-Token=tok") and m.theme_song
+
+
+def test_plex_artwork_choices():
+    import asyncio
+
+    import httpx
+
+    from dvdmaker.media.plex import PlexServer
+
+    def handler(req):
+        if req.url.path.endswith("/arts"):
+            return httpx.Response(200, json={"MediaContainer": {"Metadata": [
+                {"key": "https://image.tmdb.org/t/p/original/a.jpg", "thumb": "https://image.tmdb.org/t/p/original/a.jpg"},
+                {"key": "/library/metadata/5/file?url=upload%3A%2F%2Fart%2Fb", "selected": True}]}})
+        return httpx.Response(200, json={"MediaContainer": {"Metadata": [{"thumb": "/library/metadata/5/thumb/1"}]}})
+
+    arts = asyncio.run(PlexServer("http://plex:32400", "T", transport=httpx.MockTransport(handler)).artwork("5"))
+    assert [a["kind"] for a in arts] == ["backdrop", "backdrop", "poster"]
+    assert arts[0]["url"].startswith("https://image.tmdb.org")
+    assert arts[1]["url"].endswith("&X-Plex-Token=T") and arts[1]["selected"]
+    assert arts[2]["url"] == "http://plex:32400/library/metadata/5/thumb/1?X-Plex-Token=T"

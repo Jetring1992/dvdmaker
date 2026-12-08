@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 import io
+import re
 import threading
 import time
 import uuid
 from pathlib import Path
 from typing import Dict, List, Optional
+from urllib.parse import quote
 
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import HTMLResponse, Response
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -263,6 +265,7 @@ class Job(BaseModel):
     iso: Optional[str] = None
     error: Optional[str] = None
     note: Optional[str] = None  # shown on finished jobs, e.g. "burned but not checked"
+    eta: Optional[int] = None   # seconds left in the current step (encoding, burning, checking)
     created: float = 0.0
     discs: List[dict] = []
     server_id: Optional[str] = None
@@ -272,6 +275,33 @@ class Job(BaseModel):
 
 
 _jobs: Dict[str, Job] = {}
+_phase: Dict[str, tuple] = {}  # job id -> (phase, start time) for time-left estimates
+
+
+def _overall(stage: str, frac: float) -> tuple:
+    """Encoding is reported per title ('Encoding title 2 of 5'); turn it into progress for the whole disc."""
+    m = re.search(r"Encoding title (\d+) of (\d+)", stage)
+    if m:
+        i, n = int(m.group(1)), int(m.group(2))
+        return "encode", ((i - 1) + max(0.0, min(frac, 1.0))) / n
+    return stage.split(":")[0].split(" ·")[0], frac
+
+
+def _track(job: "Job", phase: str, done: float) -> None:
+    """Estimate time left from how fast this phase has gone so far."""
+    now = time.time()
+    ph, t0 = _phase.get(job.id, (None, now))
+    if ph != phase:
+        _phase[job.id] = (phase, now)
+        job.eta = None
+        return
+    if done >= 0.03 and now - t0 > 10:
+        job.eta = int((now - t0) * (1 - done) / done)
+
+
+def _set_progress(job: "Job", stage: str, frac: float) -> None:
+    job.stage, job.progress = stage, frac
+    _track(job, *_overall(stage, frac))
 _lock = threading.Lock()
 
 
@@ -279,7 +309,7 @@ def _run_job(job: Job, req: JobRequest):
     from dvdmaker.pipeline import build_disc
 
     def progress(stage: str, frac: float):
-        job.stage, job.progress = stage, frac
+        _set_progress(job, stage, frac)
         job.state = "encoding" if stage.startswith("Encoding") else "menus" if "menu" in stage else "authoring"
 
     try:
@@ -324,7 +354,9 @@ def burn_job(job_id: str):
             job.state, job.stage = "burning", "Burning"
             if s.booktype_dvdrom and "+R" in burn.media(device).kind:
                 burn.set_booktype_dvdrom(device)
-            burn.burn(device, job.iso, s.burn_speed, progress=lambda f, sp: setattr(job, "progress", f))
+            burn.burn(device, job.iso, s.burn_speed,
+                      progress=lambda f, sp: (setattr(job, "progress", f), setattr(job, "stage", f"Burning at {sp}"),
+                                             _track(job, "burn", f)))
             if s.verify:
                 job.state, job.progress, job.stage = "verifying", 0.0, "Waiting for the drive to reload the disc"
                 if not burn.wait_for_disc(device, waiting=lambda: setattr(
@@ -336,7 +368,7 @@ def burn_job(job_id: str):
                     return
                 job.stage = "Reading the disc back and comparing it with the image"
                 try:
-                    ok = burn.verify(device, job.iso, progress=lambda f: setattr(job, "progress", f))
+                    ok = burn.verify(device, job.iso, progress=lambda f: (setattr(job, "progress", f), _track(job, "verify", f)))
                 except OSError as e:
                     raise RuntimeError(f"couldn't read the disc back to check it ({e.strerror})") from e
                 if not ok:
@@ -462,8 +494,8 @@ def _run_make(job: Job, req: MakeRequest):
                 continue
 
             def progress(stage, frac, n=c.disc_index, total=len(contents)):
+                _set_progress(job, stage, frac)
                 job.stage = f"Disc {n} of {total}: {stage}"
-                job.progress = frac
                 job.state = "encoding" if stage.startswith("Encoding") else "authoring"
 
             iso = config.OUTPUT_DIR / f"{name}.iso"
@@ -561,6 +593,91 @@ async def image(u: str):
         raise HTTPException(r.status_code, "image not available")
     return Response(r.content, media_type=r.headers.get("content-type", "image/jpeg"),
                     headers={"Cache-Control": "max-age=86400"})
+
+
+BG_DIR = config.CONFIG_DIR / "backgrounds"
+
+
+def _save_background(data: bytes) -> dict:
+    """Keep a picture for menu backgrounds: checked, turned into a JPEG, at most 1920 px wide."""
+    import hashlib
+
+    from PIL import Image, UnidentifiedImageError
+
+    try:
+        im = Image.open(io.BytesIO(data))
+        im.load()
+    except (UnidentifiedImageError, OSError):
+        raise HTTPException(400, "That isn't a picture DVD Maker can read (JPEG, PNG, WebP or GIF).")
+    im = im.convert("RGB")
+    im.thumbnail((1920, 1920))
+    BG_DIR.mkdir(parents=True, exist_ok=True)
+    name = hashlib.sha1(data).hexdigest()[:16] + ".jpg"
+    im.save(BG_DIR / name, quality=92)
+    return {"path": str(BG_DIR / name), "view": f"/api/backgrounds/{name}"}
+
+
+@app.get("/api/servers/{server_id}/items/{item_id}/artwork")
+async def artwork(server_id: str, item_id: str):
+    """Backgrounds and posters to choose from for a title."""
+    srv = next((x for x in config.load().servers if x.id == server_id), None)
+    if not srv:
+        raise HTTPException(404, "no such server")
+    try:
+        arts = await _client(srv).artwork(item_id)
+    except Exception as e:
+        raise HTTPException(502, f"Couldn't get artwork: {e}")
+    seen, out = set(), []
+    for a in arts:
+        if a["url"] in seen:
+            continue
+        seen.add(a["url"])
+        a["view"] = f"/api/img?u={quote(a['url'], safe='')}" if a["url"].startswith(srv.url) else a["url"]
+        out.append(a)
+    return out
+
+
+class PictureLink(BaseModel):
+    url: str
+
+
+@app.post("/api/backgrounds/link")
+async def background_from_link(req: PictureLink):
+    """Download a picture (from a link, or a server's artwork) to use as a menu background."""
+    import httpx
+
+    if not req.url.startswith(("http://", "https://")):
+        raise HTTPException(400, "Use a link that starts with http:// or https://")
+    try:
+        async with httpx.AsyncClient(timeout=30, follow_redirects=True,
+                                     headers={"User-Agent": "Mozilla/5.0 (DVD Maker)"}) as c:
+            r = await c.get(req.url)
+    except Exception as e:
+        raise HTTPException(400, f"Couldn't download that link: {e}")
+    if r.status_code != 200:
+        raise HTTPException(400, f"Couldn't download that link (error {r.status_code}).")
+    if len(r.content) > 40 << 20:
+        raise HTTPException(400, "That picture is too big (over 40 MB).")
+    return _save_background(r.content)
+
+
+@app.post("/api/backgrounds/upload")
+async def background_upload(request: Request):
+    """Upload a picture from your computer or phone (the file is the request body)."""
+    data = await request.body()
+    if not data:
+        raise HTTPException(400, "No picture was sent.")
+    if len(data) > 40 << 20:
+        raise HTTPException(400, "That picture is too big (over 40 MB).")
+    return _save_background(data)
+
+
+@app.get("/api/backgrounds/{name}")
+def background_file(name: str):
+    f = BG_DIR / Path(name).name
+    if not f.exists():
+        raise HTTPException(404, "no such picture")
+    return FileResponse(f, media_type="image/jpeg")
 
 
 _cpu_prev = [0, 0]
@@ -887,7 +1004,7 @@ def _run_build(job: Job, req: BuildRequest, n: int):
             def progress(stage, frac):
                 if job.state == "cancelled":
                     raise RuntimeError("cancelled")
-                job.stage, job.progress = stage, frac
+                _set_progress(job, stage, frac)
                 job.state = "encoding" if stage.startswith("Encoding") else "authoring"
 
             iso = config.OUTPUT_DIR / f"{name}.iso"

@@ -1,0 +1,60 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>DVD-Maker</Name>
+  <Repository>ghcr.io/jetring1992/dvdmaker:latest</Repository>
+  <Registry>https://github.com/Jetring1992/dvdmaker/pkgs/container/dvdmaker</Registry>
+  <Network>bridge</Network>
+  <MyIP/>
+  <Shell>bash</Shell>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/Jetring1992/dvdmaker/issues</Support>
+  <Project>https://github.com/Jetring1992/dvdmaker</Project>
+  <ReadMe>https://github.com/Jetring1992/dvdmaker#readme</ReadMe>
+  <TemplateURL>https://raw.githubusercontent.com/Jetring1992/dvdmaker/main/templates/dvdmaker.xml</TemplateURL>
+  <Icon>https://raw.githubusercontent.com/Jetring1992/dvdmaker/main/docs/icon.png</Icon>
+  <Overview>The opposite of ARM (Automatic Ripping Machine): burn DVDs that play in any DVD player, straight from your Plex, Jellyfin or Emby library. Movies, whole TV seasons split evenly across discs, mix discs of episodes from different shows, and home videos, with menus you design yourself. Intel Quick Sync encodes on the GPU; an NVIDIA GPU can decode and resize alongside it.</Overview>
+  <Description>
+**DVD Maker** turns titles in your media server into real DVD-Video discs that play in any DVD player (NTSC or PAL, DVD-R/+R, single or dual layer).
+
+- Browse your Plex, Jellyfin or Emby libraries with posters, pick a movie or a season, and plan the discs: balance episodes across discs, rename them, choose the audio and subtitle languages to keep.
+- Mix discs: collect episodes from different shows onto one disc.
+- Menu Designer: eight templates, your own colours, fonts, buttons, theme music, a collage background, or any picture (from Plex/Jellyfin, an upload or a link). Autoplay or show the menu first.
+- Queue with time left, burning with read-back check and eject, notifications through Apprise.
+
+**Hardware:** a USB or SATA DVD burner. Intel Quick Sync (5th to 14th gen) makes encoding much faster; without it the CPU does the work.
+
+**Setup:** run `lsscsi -g` in the Unraid terminal and set both optical-drive fields to your drive (for example /dev/sr0 and /dev/sg5). For NVIDIA, install the Nvidia Driver plugin, add `--runtime=nvidia` to Extra Parameters and paste your GPU's UUID into "NVIDIA GPU".
+  </Description>
+  <Category>MediaApp:Video MediaServer:Video Tools:Utilities</Category>
+  <ExtraSearchTerms>dvd burn burner disc iso authoring plex jellyfin emby arm mpeg2</ExtraSearchTerms>
+  <WebUI>http://[IP]:[PORT:8080]/</WebUI>
+  <Requires>A USB or SATA DVD burner. An Intel CPU with Quick Sync is recommended for fast encoding.</Requires>
+  <Screenshot>https://raw.githubusercontent.com/Jetring1992/dvdmaker/main/docs/screenshots/disc.png</Screenshot>
+  <Screenshot>https://raw.githubusercontent.com/Jetring1992/dvdmaker/main/docs/screenshots/planner.png</Screenshot>
+  <Screenshot>https://raw.githubusercontent.com/Jetring1992/dvdmaker/main/docs/screenshots/designer.png</Screenshot>
+  <Screenshot>https://raw.githubusercontent.com/Jetring1992/dvdmaker/main/docs/screenshots/settings.png</Screenshot>
+  <Changes>
+### 2026.12.07
+- First Community Applications release (beta)
+- Pick menu backgrounds from Plex/Jellyfin artwork, an upload or a link
+- Autoplay option, time left in the Queue, burn-finished pop-ups
+- Hardware acceleration switch with Intel, NVIDIA and both-GPUs routes
+  </Changes>
+  <Date>2026-12-07</Date>
+  <Beta>true</Beta>
+  <MinVer>6.12.0</MinVer>
+  <License>MIT</License>
+  <ExtraParams></ExtraParams>
+  <PostArgs></PostArgs>
+  <Config Name="Web UI port" Target="8080" Default="8080" Mode="tcp" Description="Port for the web interface." Type="Port" Display="always" Required="true" Mask="false">8080</Config>
+  <Config Name="Config" Target="/config" Default="/mnt/user/appdata/dvdmaker" Mode="rw" Description="Settings, saved menu designs and your uploaded menu pictures." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/dvdmaker</Config>
+  <Config Name="Media (read-only)" Target="/media" Default="/mnt/user/media" Mode="ro" Description="Your media share. Mapped read-only; DVD Maker never changes your files. If Plex sees the files under a different path, add a path mapping in Settings." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/media</Config>
+  <Config Name="Disc images" Target="/output" Default="/mnt/user/media/DVD Images" Mode="rw" Description="Where finished DVD images (.iso) are saved. Keep it outside your Plex/Jellyfin library folders." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/media/DVD Images</Config>
+  <Config Name="Working space" Target="/work" Default="/mnt/cache/appdata/dvdmaker/work" Mode="rw" Description="Temporary files while a disc is built, about 10 to 15 GB per disc. Use a cache/SSD pool, not the array." Type="Path" Display="always" Required="true" Mask="false">/mnt/cache/appdata/dvdmaker/work</Config>
+  <Config Name="Optical drive" Target="/dev/sr0" Default="/dev/sr0" Mode="" Description="Your DVD drive. Run lsscsi -g in the Unraid terminal and use the /dev/sr* listed as cd/dvd." Type="Device" Display="always" Required="true" Mask="false">/dev/sr0</Config>
+  <Config Name="Optical drive (SCSI generic)" Target="/dev/sg0" Default="" Mode="" Description="Needed for burning: the /dev/sg* that lsscsi -g lists on the SAME line as your cd/dvd drive (not your hard drives). Leave empty until you've checked." Type="Device" Display="always" Required="false" Mask="false"></Config>
+  <Config Name="Intel GPU (Quick Sync)" Target="/dev/dri" Default="/dev/dri" Mode="" Description="Fast GPU encoding on Intel CPUs with graphics. Delete this if your server has no /dev/dri." Type="Device" Display="always" Required="false" Mask="false">/dev/dri</Config>
+  <Config Name="TV standard" Target="VIDEO_FORMAT" Default="NTSC|PAL" Mode="" Description="NTSC for North America and Japan, PAL for most other countries. Can also be changed in Settings." Type="Variable" Display="always" Required="false" Mask="false">NTSC</Config>
+  <Config Name="NVIDIA GPU (optional)" Target="NVIDIA_VISIBLE_DEVICES" Default="" Mode="" Description="Your GPU's UUID from Settings › Nvidia Driver (or 'all'). Also add --runtime=nvidia to Extra Parameters." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
+  <Config Name="NVIDIA capabilities" Target="NVIDIA_DRIVER_CAPABILITIES" Default="all" Mode="" Description="Leave as 'all' so FFmpeg can use the GPU for video." Type="Variable" Display="advanced" Required="false" Mask="false">all</Config>
+</Container>

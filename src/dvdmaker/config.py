@@ -16,6 +16,11 @@ WORK_DIR = Path(os.environ.get("DVDMAKER_WORK", "/work"))
 OUTPUT_DIR = Path(os.environ.get("DVDMAKER_OUTPUT", "/output"))
 
 
+def _env_standard() -> str:
+    v = os.environ.get("VIDEO_FORMAT", "NTSC").strip().lower()
+    return v if v in ("ntsc", "pal") else "ntsc"
+
+
 class ServerConfig(BaseModel):
     id: str
     kind: str  # jellyfin | emby | plex
@@ -43,7 +48,7 @@ class Settings(BaseModel):
     subtitle_langs: List[str] = Field(default_factory=lambda: ["eng"])
     max_subtitles: int = 1
     # disc defaults
-    standard: str = "ntsc"
+    standard: str = _env_standard()  # first-run default comes from the template's TV standard
     disc_type: str = "dvd5"
     priority: str = "balanced"
     template_movie: str = "cinematic"

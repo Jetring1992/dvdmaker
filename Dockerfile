@@ -1,5 +1,14 @@
 FROM ubuntu:24.04
 
+ARG VERSION=dev
+LABEL org.opencontainers.image.title="DVD Maker" \
+      org.opencontainers.image.description="Burn DVDs that play in any DVD player from your Plex, Jellyfin or Emby library" \
+      org.opencontainers.image.source="https://github.com/Jetring1992/dvdmaker" \
+      org.opencontainers.image.licenses="MIT" \
+      org.opencontainers.image.version="${VERSION}" \
+      net.unraid.docker.icon="https://raw.githubusercontent.com/Jetring1992/dvdmaker/main/docs/icon.png" \
+      net.unraid.docker.webui="http://[IP]:[PORT:8080]/"
+
 ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONUNBUFFERED=1 \
     DVDMAKER_FONT_DIR=/usr/share/fonts/dvdmaker \

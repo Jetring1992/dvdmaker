@@ -125,6 +125,25 @@ class JellyfinServer:
             pass
         return it
 
+    async def artwork(self, item_id: str) -> List[dict]:
+        """The item's own backdrops and posters, then the alternatives its image providers offer."""
+        out: List[dict] = []
+        try:
+            for im in await self._get(f"/Items/{item_id}/Images"):
+                t = im.get("ImageType")
+                if t in ("Backdrop", "Thumb", "Primary"):
+                    out.append({"kind": "poster" if t == "Primary" else "backdrop", "selected": True,
+                                "url": self._image(item_id, t, im.get("ImageIndex") if t == "Backdrop" else None)})
+        except Exception:
+            pass
+        for t, kind in (("Backdrop", "backdrop"), ("Primary", "poster")):
+            try:
+                r = await self._get(f"/Items/{item_id}/RemoteImages", type=t, limit=30)
+            except Exception:
+                continue
+            out += [{"kind": kind, "url": im["Url"], "selected": False} for im in r.get("Images", []) if im.get("Url")]
+        return out
+
     async def download(self, url: str, dest: str) -> str:
         async with self.client.stream("GET", url) as r:
             r.raise_for_status()

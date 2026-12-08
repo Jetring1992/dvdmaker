@@ -1,0 +1,13 @@
+<?xml version="1.0"?>
+<CommunityApplications>
+  <Profile>
+**DVD Maker** by Jetring1992: burn DVDs that play in any DVD player, straight from your Plex, Jellyfin or Emby library. It's the opposite of ARM (Automatic Ripping Machine).
+
+Movies, whole TV seasons balanced across discs, mix discs of episodes from different shows, and home videos, with menus you design. Intel Quick Sync and NVIDIA GPUs are supported.
+
+For help, bug reports and ideas, open an issue on GitHub: https://github.com/Jetring1992/dvdmaker/issues
+  </Profile>
+  <Icon>https://raw.githubusercontent.com/Jetring1992/dvdmaker/main/docs/icon.png</Icon>
+  <WebPage>https://github.com/Jetring1992/dvdmaker</WebPage>
+  <Photo>https://raw.githubusercontent.com/Jetring1992/dvdmaker/main/docs/screenshots/designer.png</Photo>
+</CommunityApplications>

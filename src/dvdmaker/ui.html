@@ -62,6 +62,9 @@
   .opts { display:grid; grid-template-columns:repeat(auto-fill, minmax(250px, 1fr)); gap:18px; }
   .muted { color:var(--muted); font-size:13px; } .err { color:var(--bad); white-space:pre-wrap; font-size:13px; } .good { color:var(--ok); font-size:13px; }
   .job { border-top:1px solid var(--line); padding:14px 0; display:flex; flex-direction:column; gap:8px; } .job:first-child { border-top:0; padding-top:0; }
+  .artgrid { display:grid; grid-template-columns:repeat(auto-fill, minmax(92px, 1fr)); gap:8px; margin-top:10px; max-height:320px; overflow:auto; }
+  .art { display:block; padding:0; height:auto; aspect-ratio:16/9; border-radius:8px; border:2px solid transparent; background:#232833 center/cover no-repeat; cursor:pointer; }
+  .art.poster { aspect-ratio:2/3; } .art.on, .art:hover { border-color:var(--accent); }
   #toasts { position:fixed; top:76px; right:16px; left:16px; z-index:200; display:flex; flex-direction:column; align-items:flex-end; gap:10px; pointer-events:none; }
   .toast { pointer-events:auto; max-width:420px; width:100%; background:var(--card); border:1px solid var(--line); border-left:5px solid #3ecf6e;
     border-radius:12px; padding:14px 16px; box-shadow:0 10px 30px rgba(0,0,0,.45); display:flex; gap:12px; align-items:flex-start; animation:toastIn .25s ease-out; }
@@ -88,6 +91,7 @@
 </head>
 <body>
 <div id="toasts" aria-live="polite"></div>
+<input type="file" id="bgFile" accept="image/*" hidden onchange="uploadArt(this)">
 <header class="top">
   <button class="menu" id="menuBtn" aria-label="Show or hide the menu" aria-expanded="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
   <a class="brand" href="#library"><svg width="28" height="28" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="14" fill="none" stroke="#F5A524" stroke-width="2.5"/><circle cx="16" cy="16" r="4" fill="#F5A524"/></svg>DVD Maker</a>
@@ -184,6 +188,11 @@
           <div><h3>SUBTITLES TO KEEP</h3><div id="pSubs" class="muted">—</div></div>
           <div><h3>MENU</h3><select id="pTemplate" class="tplSel2" style="width:100%"></select>
             <div class="row" style="margin-top:8px"><button class="small" onclick="designPlan()">Design this menu →</button><span class="good" id="pCustom"></span></div></div>
+          <div><h3>WHEN THE DISC GOES IN</h3><select id="pInsert" style="width:100%">
+              <option value="menu">Show the menu</option>
+              <option value="play">Autoplay the first title, then the menu</option>
+              <option value="play_all">Autoplay everything, then the menu</option></select>
+            <p class="muted" style="margin:6px 0 0; font-size:13px">With autoplay, the remote's Menu button still opens the menu.</p></div>
         </div>
       </div>
       <div class="opts" id="pDiscs" style="margin-top:18px; grid-template-columns:repeat(auto-fill, minmax(320px, 1fr))"></div>
@@ -275,7 +284,7 @@
           <label style="flex:1 1 140px">TV MENU<select data-set="template_tv" class="tplSel"></select></label>
           <label style="flex:1 1 140px">HOME VIDEO MENU<select data-set="template_home" class="tplSel"></select></label>
         </div>
-        <div><h3>WHEN THE DISC GOES IN</h3><div class="pills" data-setpill="on_insert" data-opts="menu:Show menu|play:Play|play_all:Play everything"></div></div>
+        <div><h3>WHEN THE DISC GOES IN</h3><div class="pills" data-setpill="on_insert" data-opts="menu:Show menu|play:Autoplay first title|play_all:Autoplay everything"></div></div>
         <div><h3>WHEN AN EPISODE ENDS</h3><div class="pills" data-setpill="after_title" data-opts="menu:Back to menu|next:Next episode"></div></div>
       </div>
 
@@ -495,14 +504,14 @@ async function planFromItem() {
     const r = await api('/api/plan/item', { server_id: serverId, item_id: current.id, season: current.kind === 'series' ? Number($('season').value) : null, disc_type: opt.disc_type, priority: opt.priority });
     plan = { kind: r.kind, title: r.title, subtitle: r.subtitle, entries: r.entries, order: r.entries.map((_, i) => i), sizes: r.discs.map((d) => d.length), labels: [] };
     initTracks(r);
-    $('makeMsg').textContent = ''; $('pTemplate').value = opt.template; location.hash = '#planner';
+    $('makeMsg').textContent = ''; $('pTemplate').value = opt.template; $('pInsert').value = S.on_insert || 'menu'; location.hash = '#planner';
   } catch (e) { $('makeMsg').textContent = e.message; }
 }
 function openMix() {
   if (!mix.length) { alert('The mix is empty. Add episodes from a show’s page.'); return; }
   plan = { kind: 'mix', title: 'Mix', subtitle: null, entries: mix.slice(), order: mix.map((_, i) => i), sizes: [], labels: [] };
   plan.sizes = split(plan.order.map((i) => plan.entries[i].duration || 2700), Math.max(1, Math.ceil(totalMin(plan) / 200)));
-  initTracks({}); location.hash = '#planner'; renderPlan();
+  initTracks({}); $('pInsert').value = S.on_insert || 'menu'; location.hash = '#planner'; renderPlan();
   api('/api/tracks', { entries: mix.map((e) => ({ server_id: e.server_id, id: e.id })) }).then((t) => { initTracks(t); renderTracks(); }).catch(() => {});
 }
 function totalMin(p) { return p.entries.reduce((a, e) => a + (e.duration || 2700) / 60, 0); }
@@ -565,7 +574,8 @@ async function buildPlan() {
     disc_type: opt.disc_type, subtitles: true,
     audio_langs: (plan.audio || []).filter((a) => a.on).map((a) => a.lang),
     subtitle_langs: (plan.subs || []).filter((x) => x.on).map((x) => x.lang),
-    menu: plan.spec ? clone(plan.spec) : { standard: S.standard || 'ntsc', behaviour: { on_insert: S.on_insert || 'menu', after_title: S.after_title || 'menu' } },
+    menu: (() => { const m = plan.spec ? clone(plan.spec) : { standard: S.standard || 'ntsc', behaviour: { after_title: S.after_title || 'menu' } };
+      m.behaviour = { ...(m.behaviour || {}), on_insert: $('pInsert').value }; return m; })(),
     discs: groups.map((g, d) => ({ label: plan.labels[d] ?? defaultLabel(g, d), entries: g.map((i) => ({ server_id: plan.entries[i].server_id, id: plan.entries[i].id })) })) };
   try { await api('/api/build', body); if (plan.kind === 'mix') { mix = []; saveMix(); } plan = null; location.hash = '#queue'; refresh(); }
   catch (e) { $('pMsg').textContent = e.message; }
@@ -599,7 +609,8 @@ function renderPanel() {
   const o = (i, d) => open.length ? open[i] : d;
   const lab = (k, def) => `<input data-dt="buttons.labels.${k}" value="${esc(get(dspec, 'buttons.labels.' + k) || '')}" placeholder="${def}">`;
   $('dPanel').innerHTML =
-    section('Background', o(0, true), field('SOURCE', pills('background.kind', P('art:Backdrop art|poster:Blurred poster|collage:Collage of every title|solid:Solid colour|motion:Motion clip'))) +
+    section('Background', o(0, true), field('SOURCE', pills('background.kind', P('art:Backdrop art|poster:Blurred poster|image:Your picture|collage:Collage of every title|solid:Solid colour|motion:Motion clip'))) +
+      field('PICK A PICTURE', pickerHtml()) +
       field(`DIM · ${dspec.background.dim}%`, `<input type="range" min="0" max="90" step="5" data-dr="background.dim" value="${dspec.background.dim}" aria-label="Dim">`) +
       field(`BLUR · ${dspec.background.blur}`, `<input type="range" min="0" max="40" step="2" data-dr="background.blur" value="${dspec.background.blur}" aria-label="Blur">`) +
       field('SOLID COLOUR', pills('background.color', P('#14171C:|#0E0E10:|#1B1440:|#EFE6D4:|#1E3A2F:|#3A1E1E:'), true)) +
@@ -627,7 +638,7 @@ function renderPanel() {
     section('Music', o(4, false), field('SOURCE', pills('audio.kind', P('theme:Theme song|clip:Sound of the motion clip|none:Silent'))) +
       field(`VOLUME · ${Math.round(dspec.audio.volume * 100)}%`, `<input type="range" min="0" max="1" step="0.05" data-dr="audio.volume" value="${dspec.audio.volume}" aria-label="Volume">`) +
       field('LOOP LENGTH', pills('audio.length', P('15:15 s|30:30 s|60:60 s|90:90 s'))) + field('FADE', pills('audio.fade', [[true, 'Fade in and out'], [false, 'No fade']]))) +
-    section('Behaviour', o(5, false), field('WHEN THE DISC GOES IN', pills('behaviour.on_insert', P('menu:Show menu|play:Play|play_all:Play everything'))) +
+    section('Behaviour', o(5, false), field('WHEN THE DISC GOES IN', pills('behaviour.on_insert', P('menu:Show menu|play:Autoplay first title, then menu|play_all:Autoplay everything, then menu'))) +
       field('WHEN AN EPISODE ENDS', pills('behaviour.after_title', P('menu:Back to menu|next:Next episode'))) +
       field('IF NOBODY PRESSES ANYTHING', pills('behaviour.timeout', P('0:Stay on menu|30:Play all after 30 s|60:after 1 min|120:after 2 min')))) +
     section('Format', o(6, false), field('SCREEN SHAPE', pills('aspect', [['16:9', 'Widescreen 16:9'], ['4:3', 'Classic 4:3']])) +
@@ -640,9 +651,49 @@ function renderPanel() {
   $('dPanel').querySelectorAll('[data-dr]').forEach((r) => r.oninput = () => { setp(dspec, r.dataset.dr, Number(r.value)); r.closest('div').querySelector('h3').textContent = r.closest('div').querySelector('h3').textContent.replace(/·.*/, '· ' + (r.dataset.dr === 'audio.volume' ? Math.round(r.value * 100) + '%' : r.value + (r.dataset.dr.endsWith('dim') ? '%' : ''))); redraw(); });
   $('dPanel').querySelectorAll('[data-dt]').forEach((t) => t.oninput = () => { setp(dspec, t.dataset.dt, t.value || (t.dataset.dt.startsWith('buttons.labels') ? undefined : null)); if (t.dataset.dt.startsWith('buttons.labels') && !t.value) delete dspec.buttons.labels[t.dataset.dt.split('.').pop()]; redraw(); });
 }
+// background pictures: the server's other backgrounds/posters, an upload, or a link
+let artList = null, artFor = null;
+function pickerHtml() {
+  const b = dspec.background, mine = b.kind === 'image' && b.image;
+  const name = (servers.find((x) => x.id === serverId) || {}).kind || 'your server';
+  const srvName = { plex: 'Plex', jellyfin: 'Jellyfin', emby: 'Emby' }[name] || 'your server';
+  const canList = dCtx && dCtx.item;
+  const grid = artList == null ? '' : artList.length ? `<div class="artgrid">${artList.map((a, i) => `<button type="button" class="art ${a.kind}${mine && b.from === a.url ? ' on' : ''}" onclick="useArt(${i})" title="${a.kind === 'poster' ? 'Poster' : 'Background'}" style="background-image:url('${esc(a.view)}')"></button>`).join('')}</div>`
+    : `<p class="muted" style="margin:6px 0 0">${srvName} has no other artwork for this title.</p>`;
+  return `${mine ? `<div class="row" style="align-items:center; gap:10px; margin-bottom:8px"><span class="art on" style="background-image:url('/api/backgrounds/${esc(b.image.split('/').pop())}'); width:96px"></span><span class="muted">Using your picture</span></div>` : ''}
+    <div class="row" style="gap:8px; flex-wrap:wrap">
+      ${canList ? `<button type="button" class="small" onclick="loadArt()">${artList == null ? `Show ${srvName} backgrounds & posters` : 'Refresh'}</button>` : ''}
+      <button type="button" class="small" onclick="$('bgFile').click()">Upload a picture</button></div>
+    <div class="row" style="gap:8px; margin-top:8px"><input id="bgUrl" placeholder="…or paste an image link" style="flex:1; min-width:0"><button type="button" class="small" onclick="linkArt()">Use link</button></div>
+    <p class="muted" id="bgMsg" style="margin:6px 0 0"></p>${grid}`;
+}
+async function loadArt() {
+  if (!dCtx?.item) return;
+  $('bgMsg').textContent = 'Getting artwork…';
+  try { artList = await api(`/api/servers/${serverId}/items/${dCtx.item.id}/artwork`); artFor = dCtx.item.id; renderPanel(); }
+  catch (e) { $('bgMsg').textContent = e.message; }
+}
+function setPicture(r, from) { dspec.background.kind = 'image'; dspec.background.image = r.path; dspec.background.from = from || null; renderPanel(); redraw(); }
+async function useArt(i) {
+  const a = artList[i]; $('bgMsg').textContent = 'Downloading…';
+  try { setPicture(await api('/api/backgrounds/link', { url: a.url }), a.url); } catch (e) { $('bgMsg').textContent = e.message; }
+}
+async function linkArt() {
+  const url = $('bgUrl').value.trim(); if (!url) return;
+  $('bgMsg').textContent = 'Downloading…';
+  try { setPicture(await api('/api/backgrounds/link', { url })); } catch (e) { $('bgMsg').textContent = e.message; }
+}
+async function uploadArt(input) {
+  const f = input.files[0]; input.value = ''; if (!f) return;
+  $('bgMsg').textContent = 'Uploading…';
+  try {
+    const r = await fetch('/api/backgrounds/upload', { method: 'POST', headers: { 'Content-Type': f.type || 'application/octet-stream' }, body: f });
+    const d = await r.json(); if (!r.ok) throw new Error(d.detail || r.statusText); setPicture(d);
+  } catch (e) { $('bgMsg').textContent = e.message; }
+}
 function startFrom(id) { const t = templates.find((x) => x.id === id) || templates[0]; dspec = clone(t.spec); renderPanel(); redraw(); }
 let dCtx = null;
-async function designFor(ctx) { dCtx = ctx; location.hash = '#designer'; route(); await setupDesignCtx(); loadDesignContent(); }
+async function designFor(ctx) { dCtx = ctx; artList = null; location.hash = '#designer'; route(); await setupDesignCtx(); renderPanel(); loadDesignContent(); }
 async function setupDesignCtx() {
   const it = dCtx && dCtx.item;
   $('dSearch').value = dCtx ? (dCtx.entries ? (dCtx.title || 'Mix') : it.name) : '';
@@ -654,10 +705,11 @@ async function setupDesignCtx() {
     $('dFor').innerHTML = `<span>Designing the menu for <b>${esc(dCtx.title || it?.name || 'your discs')}</b></span><span class="row"><button class="small" onclick="location.hash='#planner'">Back to planner</button><button class="primary small" onclick="useDesign()">Use this design</button></span>`;
   } else $('dFor').style.display = 'none';
 }
-function useDesign() { if (plan) { plan.spec = clone(dspec); } location.hash = '#planner'; }
+function useDesign() { if (plan) { plan.spec = clone(dspec); $('pInsert').value = dspec.behaviour?.on_insert || 'menu'; } location.hash = '#planner'; }
 function designPlan() {
   if (!plan) return;
   if (plan.spec) dspec = clone(plan.spec); else startFrom($('pTemplate').value);
+  dspec.behaviour = { ...(dspec.behaviour || {}), on_insert: $('pInsert').value };
   if (plan.kind === 'mix') designFor({ fromPlan: true, title: $('pTitle').value || 'Mix', entries: plan.order.map((i) => ({ server_id: plan.entries[i].server_id, id: plan.entries[i].id })) });
   else designFor({ fromPlan: true, title: plan.title, item: current, season: plan.entries[0].season });
 }
@@ -721,6 +773,11 @@ async function removeJob(id, state) {
 async function clearJobs() { await api('/api/jobs/clear'); refresh(); }
 async function deleteIso(name) { if (!confirm(`Delete ${name}?`)) return; try { await api(`/api/isos/${encodeURIComponent(name)}`, null, 'DELETE'); refresh(); } catch (e) { alert(e.message); } }
 const STATE = { cancelled: 'Cancelled', queued: 'Queued', menus: 'Working', encoding: 'Encoding', authoring: 'Authoring', waiting_for_disc: 'Waiting for disc', burning: 'Burning', verifying: 'Verifying', done: 'Done', failed: 'Failed' };
+function fmtLeft(sec) {
+  if (sec < 60) return 'a minute';
+  const m = Math.round(sec / 60);
+  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
+}
 function toast(title, text, bad) {
   const t = document.createElement('div');
   t.className = 'toast' + (bad ? ' bad' : '');
@@ -752,7 +809,7 @@ async function refresh() {
       <div class="row" style="justify-content:space-between; align-items:center"><b>${esc(j.title)}${j.auto ? ' <span class="muted">· from your collection</span>' : ''}</b>
         <span class="row" style="gap:8px; align-items:center"><span class="muted">${STATE[j.state] || esc(j.state)}</span>${['burning', 'verifying'].includes(j.state) ? '' :
           `<button class="small" onclick="removeJob('${j.id}', '${j.state}')" aria-label="${['done', 'failed', 'cancelled'].includes(j.state) ? 'Remove' : 'Cancel'}" title="${['done', 'failed', 'cancelled'].includes(j.state) ? 'Remove' : 'Cancel'}">✕</button>`}</span></div>
-      ${!['done', 'failed', 'cancelled'].includes(j.state) ? `<div class="muted">${esc(j.stage)}</div><div class="bar"><div style="width:${Math.round(j.progress * 100)}%"></div></div>` : ''}
+      ${!['done', 'failed', 'cancelled'].includes(j.state) ? `<div class="muted">${esc(j.stage)}${j.eta != null ? ` · <b style="color:var(--text)">about ${fmtLeft(j.eta)} left</b>` : ''}</div><div class="bar"><div style="width:${Math.round(j.progress * 100)}%"></div></div>` : ''}
       ${j.error ? `<div class="err">${esc(j.error)}</div>` : ''}
       ${j.note ? `<div class="muted">${esc(j.note)}</div>` : ''}
       ${(j.discs || []).filter((d) => !d.previews).map((d) => `<div class="muted">${esc(d.name)} ready to burn</div>`).join('')}
