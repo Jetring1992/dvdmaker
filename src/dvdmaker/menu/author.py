@@ -19,6 +19,7 @@ from __future__ import annotations
 import os
 import subprocess
 from dataclasses import dataclass
+from functools import cached_property
 from pathlib import Path
 from typing import List, Optional
 from xml.sax.saxutils import quoteattr
@@ -208,6 +209,8 @@ class MenuAuthor:
         if a.kind == "play_all":
             return back + "g1 = 1; jump title 1;"
         if a.kind == "play":
+            if self.one_stream:
+                return back + f"g1 = 0; jump title 1 chapter {self.episode_chapter(int(a.arg))};"
             return back + f"g1 = 0; jump title {int(a.arg) + 1};"
         if a.kind == "scene":
             if isinstance(a.arg, str) and ":" in a.arg:  # double features: "movie:chapter"
@@ -256,8 +259,54 @@ class MenuAuthor:
             else:
                 out.append(f'        <vob file={quoteattr(f.mpg)} pause="inf"/>')
             out.append("      </pgc>")
+        if self.bounce_menu:
+            # where an episode's last cell goes: carry on with Play All, otherwise show the menu
+            out += ["      <pgc>", "        <pre>if (g1 == 1) resume; jump menu 1;</pre>", "      </pgc>"]
         out += ["    </menus>", "  </vmgm>"]
         return "\n".join(out)
+
+    # ---- episodes in one stream: the remote's Next button goes from the last scene of an
+    # episode to the start of the next one. Each episode starts a chapter; a command on its last
+    # cell goes back to the menu unless Play All (g1 = 1) or "Next episode" is on.
+
+    MAX_CHAPTERS = 99  # DVD limit per title
+
+    @property
+    def one_stream(self) -> bool:
+        return self.content.is_series and len(self.content.titles) <= self.MAX_CHAPTERS
+
+    @cached_property
+    def episode_points(self) -> List[List[float]]:
+        """Chapter start times for each episode (the first is 0), at most 99 in all."""
+        eps = []
+        for t in self.content.titles:
+            d = t.duration or 1.0
+            eps.append(sorted({0.0, *[c.start for c in t.chapters if 0 <= c.start < d - 1]}))
+        if sum(map(len, eps)) > self.MAX_CHAPTERS:  # keep every episode's start, thin the scene marks evenly
+            per = max(0, (self.MAX_CHAPTERS - len(eps)) // len(eps))
+            thin = lambda xs: [xs[round(j * len(xs) / per)] for j in range(per)] if per and len(xs) > per else xs[:per]
+            eps = [[p[0]] + thin(p[1:]) for p in eps]
+        return eps
+
+    def episode_chapter(self, i: int) -> int:
+        """The chapter where episode i (0-based) starts."""
+        return 1 + sum(len(p) for p in self.episode_points[:i])
+
+    @property
+    def bounce_menu(self) -> Optional[int]:
+        """A command-only VMGM menu after the real pages. A cell command can only be one VM
+        instruction, so an episode's last cell calls this, and it decides: Play All carries on
+        (resume), otherwise the menu."""
+        if not self.one_stream or len(self.content.titles) < 2 or self.spec.behaviour.after_title == AfterTitle.NEXT:
+            return None
+        return len(self.renderer.plans) + 1
+
+    def episode_end_command(self, index: int, count: int) -> str:
+        """Command on the last cell of episode `index` (1-based) in the one-stream layout.
+        Pressing Next skips cell commands, so Next always goes on to the next episode."""
+        if index == count or not self.bounce_menu:
+            return ""
+        return f"call vmgm menu {self.bounce_menu};"
 
     @property
     def intermissions(self) -> bool:

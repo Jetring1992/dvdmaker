@@ -24,6 +24,11 @@ def chapters_attr(starts: Sequence[float], duration: float, every: float = 300.0
     return ",".join(ts(p) for p in pts)
 
 
+def _ts(t: float) -> str:
+    t = max(0.0, t)
+    return f"{int(t // 3600)}:{int(t % 3600 // 60):02d}:{t % 60:06.3f}"
+
+
 def _lang(code: str) -> str:
     code = (code or "en").lower()
     table = {"eng": "en", "spa": "es", "fre": "fr", "fra": "fr", "ger": "de", "deu": "de", "ita": "it",
@@ -46,6 +51,19 @@ def dvdauthor_xml(author: MenuAuthor, menus: List[MenuFile], titles: List[str], 
     for tr in content.subtitle_tracks or []:
         lines.append(f'      <subpicture lang="{_lang(tr.lang)}"/>')
     n = len(titles)
+    if author.one_stream:
+        lines.append("      <pgc>")
+        for i, (mpg, pts) in enumerate(zip(titles, author.episode_points), start=1):
+            lines.append(f"        <vob file={quoteattr(mpg)}>")
+            for k, st in enumerate(pts):
+                end = f" end={quoteattr(_ts(pts[k + 1]))}" if k + 1 < len(pts) else ""
+                cmd = author.episode_end_command(i, n) if k == len(pts) - 1 else ""
+                cell = f"          <cell start={quoteattr(_ts(st))}{end} chapter=\"1\""
+                lines.append(f"{cell}>{cmd}</cell>" if cmd else f"{cell}/>")
+            lines.append("        </vob>")
+        lines.append(f"        <post>{author.title_post(n, n)}</post>")
+        lines.append("      </pgc>")
+        titles = []
     for i, (mpg, t) in enumerate(zip(titles, content.titles), start=1):
         chaps = chapters_attr([c.start for c in t.chapters], t.duration or 1.0)
         lines.append("      <pgc>")

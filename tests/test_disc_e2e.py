@@ -33,8 +33,9 @@ def test_build_disc(tmp_path, art, template):
     assert iso.stat().st_size > 1_000_000
     if shutil.which("lsdvd"):
         out = subprocess.run(["lsdvd", str(iso)], capture_output=True, text=True).stdout
-        assert sum(line.startswith("Title: ") for line in out.splitlines()) == 2
-        assert "Chapters: 02" in out
+        # one stream: both episodes in one title, so Next goes from episode 1's last scene to episode 2
+        assert sum(line.startswith("Title: ") for line in out.splitlines()) == 1
+        assert "Chapters: 04" in out
 
 
 @pytest.mark.skipif(not (TOOLS and ISO_TOOL), reason="needs ffmpeg, dvdauthor, spumux and genisoimage")

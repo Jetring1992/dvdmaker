@@ -98,3 +98,33 @@ def test_build_a_double_feature_disc(tmp_path, art):
     if shutil.which("lsdvd"):
         out = subprocess.run(["lsdvd", str(iso)], capture_output=True, text=True).stdout
         assert sum(line.startswith("Title: ") for line in out.splitlines()) == 3  # 2 movies + the intermission
+
+
+def test_season_is_one_stream_so_next_crosses_episodes(art, tmp_path):
+    from dvdmaker.authoring.dvd import dvdauthor_xml
+    from dvdmaker.menu.render import Action, SpuButton
+
+    eps = [DiscTitle(name=f"Ep {i}", number=i, duration=1320,
+                     chapters=[Chapter(start=0), Chapter(start=440), Chapter(start=880)]) for i in range(1, 4)]
+    c = DiscContent(title="Show", titles=eps, backdrop=str(art / "backdrop.jpg"))
+    a = MenuAuthor(MenuSpec.from_template("classic"), c, tmp_path)
+    assert a.one_stream and [a.episode_chapter(i) for i in range(3)] == [1, 4, 7]
+    btn = SpuButton("b1", 0, 0, 1, 1, "b1", "b1", "b1", "b1", Action("play", 2))
+    assert a.command(btn, 2).endswith("g1 = 0; jump title 1 chapter 7;")
+    xml = dvdauthor_xml(a, [], ["e1.mpg", "e2.mpg", "e3.mpg"], str(tmp_path / "DVD"))
+    titles = xml.split("<titles>")[1]
+    assert titles.count("<pgc>") == 1 and titles.count("chapter=\"1\"") == 9
+    # back to the menu after each episode unless Play All; nothing after the last (the post does it)
+    bounce = a.bounce_menu
+    assert bounce == len(a.renderer.plans) + 1 and xml.count(f"call vmgm menu {bounce};") == 2
+    a.spec.behaviour.after_title = "next"
+    xml = dvdauthor_xml(a, [], ["e1.mpg", "e2.mpg", "e3.mpg"], str(tmp_path / "DVD"))
+    assert a.bounce_menu is None and f"call vmgm menu {bounce};" not in xml  # "Next episode": just keep playing
+
+
+def test_too_many_scenes_are_thinned_to_99_chapters(tmp_path, art):
+    eps = [DiscTitle(name=f"Ep {i}", number=i, duration=2700,
+                     chapters=[Chapter(start=s) for s in range(0, 2700, 120)]) for i in range(1, 14)]  # 13 x 23
+    a = MenuAuthor(MenuSpec.from_template("classic"), DiscContent(title="Show", titles=eps), tmp_path)
+    pts = a.episode_points
+    assert sum(map(len, pts)) <= 99 and all(p[0] == 0 for p in pts) and all(len(p) > 1 for p in pts)
