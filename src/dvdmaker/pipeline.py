@@ -121,8 +121,11 @@ def build_disc(content: DiscContent, spec: MenuSpec, workdir: str | Path, iso_pa
     motion = content.titles[0].source if spec.background.kind == BackgroundKind.MOTION else None
     author = MenuAuthor(spec, content, work / "menus", motion_source=motion)
     menus = author.build()
+    extra = author.intermission_clips(n_audio)
+    if extra:
+        log.info("Added %s intermission card(s) between the movies", len(extra))
     report("Authoring disc", 0.0)
-    vts = build_video_ts(author, menus, mpgs, work / "DVD")
+    vts = build_video_ts(author, menus, mpgs, work / "DVD", extra)
     report("Writing disc image", 0.0)
     label = label or f"{content.title} {content.subtitle or ''} D{content.disc_index}"
     iso = make_iso(vts, iso_path, label)

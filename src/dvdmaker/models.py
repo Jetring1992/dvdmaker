@@ -78,6 +78,12 @@ class DiscTitle(BaseModel):
     thumb: Optional[str] = None
     chapters: List[Chapter] = Field(default_factory=list)
     source: Optional[str] = None  # source video file
+    # a movie's own artwork, for discs with several movies (double features)
+    year: Optional[str] = None
+    synopsis: Optional[str] = None
+    poster: Optional[str] = None
+    backdrop: Optional[str] = None
+    logo: Optional[str] = None
 
 
 class DiscContent(BaseModel):
@@ -96,7 +102,8 @@ class DiscContent(BaseModel):
     titles: List[DiscTitle] = Field(default_factory=list)
     audio_tracks: List[Track] = Field(default_factory=list)
     subtitle_tracks: List[Track] = Field(default_factory=list)
+    features: bool = False  # several movies, each with its own menu (double/triple feature)
 
     @property
     def is_series(self) -> bool:
-        return len(self.titles) > 1
+        return len(self.titles) > 1 and not self.features

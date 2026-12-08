@@ -34,13 +34,17 @@
   <Screenshot>https://raw.githubusercontent.com/Jetring1992/dvdmaker/main/docs/screenshots/designer.png</Screenshot>
   <Screenshot>https://raw.githubusercontent.com/Jetring1992/dvdmaker/main/docs/screenshots/settings.png</Screenshot>
   <Changes>
+### 2026.12.08
+- Double features: 2-4 movies on one disc, a poster menu, each movie's own menu and scenes, Play All with an intermission
+- Dual-layer blanks: detected, suggested for DVD-9, burned at 2.4x, and a question before using one for a small image
+- Automatic scene marks through movies and episodes; Logs page; Menu Designer keeps your changes
 ### 2026.12.07
 - First Community Applications release (beta)
 - Pick menu backgrounds from Plex/Jellyfin artwork, an upload or a link
 - Autoplay option, time left in the Queue, burn-finished pop-ups
 - Hardware acceleration switch with Intel, NVIDIA and both-GPUs routes
   </Changes>
-  <Date>2026-12-07</Date>
+  <Date>2026-12-08</Date>
   <Beta>true</Beta>
   <MinVer>6.12.0</MinVer>
   <License>MIT</License>

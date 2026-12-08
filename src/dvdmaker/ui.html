@@ -68,6 +68,7 @@
   .logbox { background:#0A0C10; border:1px solid var(--line); border-radius:10px; padding:12px; margin:0; max-height:65vh; overflow:auto;
     font:12px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space:pre-wrap; word-break:break-word; color:#C9CED6; }
   .logbox.small { max-height:280px; margin-top:8px; } .logbox .lerr { color:#FF8A7A; } .logbox .lwarn { color:#F5C26B; }
+  .tag { display:inline-block; font-size:11px; font-weight:700; letter-spacing:.04em; text-transform:uppercase; color:#1A1205; background:var(--accent); border-radius:6px; padding:2px 6px; margin-right:4px; }
   #toasts { position:fixed; top:76px; right:16px; left:16px; z-index:200; display:flex; flex-direction:column; align-items:flex-end; gap:10px; pointer-events:none; }
   .toast { pointer-events:auto; max-width:420px; width:100%; background:var(--card); border:1px solid var(--line); border-left:5px solid #3ecf6e;
     border-radius:12px; padding:14px 16px; box-shadow:0 10px 30px rgba(0,0,0,.45); display:flex; gap:12px; align-items:flex-start; animation:toastIn .25s ease-out; }
@@ -164,6 +165,11 @@
       </div>
       <div id="previewOut" style="margin-top:16px"></div>
     </div>
+    <div class="card" style="margin-top:18px" id="dfCard" hidden>
+      <h2>Double feature</h2>
+      <p class="muted" style="margin-top:0">Put 2 to 4 movies on one disc: a menu with their posters side by side, each movie with its own menu and scenes, and Play All to watch them back to back.</p>
+      <div class="row" style="align-items:center"><button class="primary" onclick="addFeature()">Add to double feature</button><span class="muted" id="dfMsg"></span></div>
+    </div>
     <div class="card" style="margin-top:18px">
       <h2>Add to a mix disc</h2>
       <p class="muted" style="margin-top:0">Collect episodes from different shows (or movies) and put them on one disc together.</p>
@@ -180,15 +186,16 @@
         <div class="row" style="justify-content:space-between">
           <div class="row">
             <label style="flex:1 1 260px">TITLE ON THE MENU<input id="pTitle"></label>
-            <label style="flex:0 1 140px">DISCS<span class="row" style="gap:6px"><button class="small" onclick="setDiscCount(-1)" aria-label="Fewer discs">−</button><b id="pCount" style="min-width:24px; text-align:center"></b><button class="small" onclick="setDiscCount(1)" aria-label="More discs">+</button></span></label>
+            <label style="flex:0 1 140px" id="pDiscCtl">DISCS<span class="row" style="gap:6px"><button class="small" onclick="setDiscCount(-1)" aria-label="Fewer discs">−</button><b id="pCount" style="min-width:24px; text-align:center"></b><button class="small" onclick="setDiscCount(1)" aria-label="More discs">+</button></span></label>
           </div>
           <div class="row">
-            <button class="small" onclick="balance()">Balance evenly</button>
+            <button class="small" id="pBalance" onclick="balance()">Balance evenly</button>
             <button class="small" id="mixSwitch" onclick="openMix()" hidden>Open mix</button>
           </div>
         </div>
         <div class="opts" style="margin-top:14px">
-          <div><h3>DISC TYPE</h3><div class="pills" data-opt="disc_type" data-opts="dvd5:DVD-5 · 4.7 GB|dvd9:DVD-9 · 8.5 GB"></div></div>
+          <div><h3>DISC TYPE</h3><div class="pills" data-opt="disc_type" data-opts="dvd5:DVD-5 · 4.7 GB|dvd9:DVD-9 · 8.5 GB"></div>
+            <p class="muted" id="dlHint" style="margin:6px 0 0; font-size:13px" hidden></p></div>
           <div><h3>AUDIO TO KEEP</h3><div id="pAudio" class="muted">—</div></div>
           <div><h3>SUBTITLES TO KEEP</h3><div id="pSubs" class="muted">—</div></div>
           <div><h3>MENU</h3><select id="pTemplate" class="tplSel2" style="width:100%"></select>
@@ -198,6 +205,9 @@
               <option value="play">Autoplay the first title, then the menu</option>
               <option value="play_all">Autoplay everything, then the menu</option></select>
             <p class="muted" style="margin:6px 0 0; font-size:13px">With autoplay, the remote's Menu button still opens the menu.</p></div>
+          <div id="pInterWrap" hidden><h3>BETWEEN MOVIES</h3>
+            <label class="check"><input type="checkbox" id="pInter" checked>Intermission card in Play All</label>
+            <p class="muted" style="margin:6px 0 0; font-size:13px">8 seconds: "Intermission · Up next" with the next poster.</p></div>
         </div>
       </div>
       <div class="opts" id="pDiscs" style="margin-top:18px; grid-template-columns:repeat(auto-fill, minmax(320px, 1fr))"></div>
@@ -278,6 +288,7 @@
         <h2>Drive &amp; burning</h2>
         <label>DRIVE<select data-set="drive" id="driveSel"></select></label>
         <div><h3>BURN SPEED</h3><div class="pills" data-setpill="burn_speed" data-opts="2:2×|4:4× (recommended)|8:8×|0:Max"></div></div>
+        <label class="check"><input type="checkbox" data-set="dual_layer_slow">Burn dual-layer (8.5 GB) blanks at 2.4× at most, so the switch between layers goes smoothly</label>
         <label class="check"><input type="checkbox" data-set="verify">Read back and check every disc after burning</label>
         <label class="check"><input type="checkbox" data-set="eject">Eject when finished</label>
         <label class="check"><input type="checkbox" data-set="booktype_dvdrom">Mark DVD+R discs as DVD-ROM (helps old players)</label>
@@ -392,13 +403,13 @@ async function stats() {
   if (s.cpu != null) c.push(`<span class="chip full">CPU ${s.cpu.toFixed(0)}%</span>`);
   if (s.ram_total_gb) c.push(`<span class="chip full">RAM ${s.ram_used_gb}/${s.ram_total_gb} GB</span>`);
   if (s.gpu) c.push(`<span class="chip full">GPU ${s.gpu.util.toFixed(0)}% · ${s.gpu.mem_used_gb}/${s.gpu.mem_total_gb} GB · ${s.gpu.temp.toFixed(0)}°C</span>`);
-  const dr = d[0];
+  const dr = d[0]; window.driveNow = dr; if (plan && (location.hash || '').slice(1) === 'planner') dlHint();
   c.push(dr ? `<span class="chip drive" title="Drive"><span class="dot ${dr.media.blank ? 'ok' : 'warn'}"></span><span class="txt">${dr.media.present ? (dr.media.blank ? 'Blank ' + esc(dr.media.kind) : 'Disc not blank') : 'No disc'}</span></span>` : `<span class="chip drive"><span class="dot warn"></span><span class="txt">No drive</span></span>`);
   $('stats').innerHTML = c.join('');
   const card = (title, body) => `<div style="padding:12px; background:#151820; border:1px solid #232733; border-radius:10px; display:flex; flex-direction:column; gap:6px"><span style="font-size:11px; font-weight:700; letter-spacing:.06em; color:var(--muted)">${title}</span>${body}</div>`;
   const dotline = (ok, text, warn) => `<span style="display:flex; align-items:center; gap:6px; font-size:12px; ${ok ? '' : 'color:var(--muted)'}"><span class="dot ${ok ? 'ok' : warn ? 'warn' : ''}"></span>${text}</span>`;
   const driveBody = dr ? `<span style="font-size:13px; font-weight:600">${esc((dr.vendor + ' ' + dr.model).trim() || dr.device)}</span>` +
-      dotline(dr.media.blank, dr.media.present ? (dr.media.blank ? 'Blank ' + esc(dr.media.kind) + ' loaded' : 'Disc in drive is not blank') : 'No disc in drive', true)
+      dotline(dr.media.blank, dr.media.present ? (dr.media.blank ? 'Blank ' + esc(dr.media.kind) + (dr.media.capacity_bytes ? ' · ' + (dr.media.capacity_bytes / 1e9).toFixed(1) + ' GB' : '') + ' loaded' : 'Disc in drive is not blank') : 'No disc in drive', true)
     : dotline(false, 'No drive found', true);
   const kinds = ['plex', 'jellyfin', 'emby'];
   const srvBody = kinds.map((k) => { const sv = servers.find((x) => x.kind === k); const name = k[0].toUpperCase() + k.slice(1);
@@ -439,6 +450,7 @@ async function loadItems() {
 const libKind = () => (libs.find((l) => l.id === libId) || {}).kind;
 async function openItem(i) {
   current = items[i]; setTimeout(showItemSpec, 0);
+  setTimeout(() => { $('dfCard').hidden = !current || current.kind === 'series'; $('dfMsg').textContent = ''; }, 0);
   $('dTitle').textContent = current.name; $('dOverview').textContent = current.overview || '';
   $('dMeta').textContent = [current.year, current.kind === 'series' ? 'TV show' : current.duration ? Math.round(current.duration / 60) + ' min' : ''].filter(Boolean).join(' · ');
   $('dArt').style.backgroundImage = `url('${img(current.images.poster || current.images.thumb)}')`;
@@ -466,7 +478,7 @@ function renderPills() {
       : templates.map((t) => [t.id, (t.custom ? '★ ' : '') + t.name]);
     const cur = opt[key] ?? '';
     el.innerHTML = list.map(([v, l]) => `<button type="button" data-v="${esc(v)}" class="${v === cur ? 'on' : ''}" aria-pressed="${v === cur}">${esc(l)}</button>`).join('');
-    el.querySelectorAll('button').forEach((b) => b.onclick = () => { opt[key] = b.dataset.v; if (key === 'template' && itemSpec && current && itemSpec.id === current.id) { itemSpec = null; showItemSpec(); } renderPills(); });
+    el.querySelectorAll('button').forEach((b) => b.onclick = () => { opt[key] = b.dataset.v; if (key === 'disc_type' && plan) renderPlan(); if (key === 'template' && itemSpec && current && itemSpec.id === current.id) { itemSpec = null; showItemSpec(); } renderPills(); });
   });
   const t = templates.find((x) => x.id === opt.template);
   $('tplDesc').textContent = t ? t.description : '';
@@ -518,6 +530,21 @@ async function loadEpisodes() {
     $('epPick').innerHTML = r.entries.map((e, i) => `<label class="check"><input type="checkbox" data-ep="${i}">${e.number != null ? 'E' + pad(e.number) + ' · ' : ''}${esc(e.name)} <span class="muted">· ${Math.round(e.duration / 60)} min</span></label>`).join('');
   } catch (e) { $('epPick').innerHTML = `<p class="err">${esc(e.message)}</p>`; }
 }
+// ---------- double features (2-4 movies on one disc)
+const isMovie = (e) => e.kind === 'movie' || (e.kind == null && e.show == null && e.number == null);
+const FEATURE_WORD = { 2: 'Double Feature', 3: 'Triple Feature', 4: 'Quadruple Feature' };
+async function addFeature() {
+  if (!current || current.kind === 'series') return;
+  try {
+    const r = await api('/api/plan/item', { server_id: serverId, item_id: current.id, season: null });
+    const e = { ...r.entries[0], kind: 'movie', year: r.entries[0].year ?? current.year };
+    if (!mix.some((m) => m.id === e.id && m.server_id === e.server_id)) mix.push(e);
+    saveMix();
+    const movies = mix.filter(isMovie).length;
+    $('dfMsg').innerHTML = movies < 2 ? `Added. Now open another movie and add it too.`
+      : `${movies} movies ready. <a href="#planner" onclick="openMix(); return false" style="color:var(--accent)">Plan the ${FEATURE_WORD[movies] ? FEATURE_WORD[movies].toLowerCase() : 'movie night'} →</a>`;
+  } catch (err) { $('dfMsg').textContent = err.message; }
+}
 function addToMix() {
   const picked = [...document.querySelectorAll('[data-ep]:checked')].map((c) => pickEntries[Number(c.dataset.ep)]);
   if (!picked.length) { $('mixMsg').textContent = 'Tick what you want first.'; return; }
@@ -538,8 +565,17 @@ async function planFromItem() {
 }
 function openMix() {
   if (!mix.length) { alert('The mix is empty. Add episodes from a show’s page.'); return; }
-  plan = { kind: 'mix', title: 'Mix', subtitle: null, entries: mix.slice(), order: mix.map((_, i) => i), sizes: [], labels: [] };
-  plan.sizes = split(plan.order.map((i) => plan.entries[i].duration || 2700), Math.max(1, Math.ceil(totalMin(plan) / 200)));
+  const features = mix.length >= 2 && mix.length <= 4 && mix.every(isMovie);
+  if (features) {
+    // oldest first, so a series plays in order (Shrek before Shrek 2); the arrows change it
+    const order = mix.map((_, i) => i).sort((a, b) => (Number(mix[a].year) || 9999) - (Number(mix[b].year) || 9999) || a - b);
+    plan = { kind: 'features', title: FEATURE_WORD[mix.length], subtitle: null, entries: mix.slice(), order, sizes: [mix.length], labels: [] };
+    $('pTemplate').value = templates.some((t) => t.id === 'double_feature') ? 'double_feature' : $('pTemplate').value;
+    $('pInter').checked = true;
+  } else {
+    plan = { kind: 'mix', title: 'Mix', subtitle: null, entries: mix.slice(), order: mix.map((_, i) => i), sizes: [], labels: [] };
+    plan.sizes = split(plan.order.map((i) => plan.entries[i].duration || 2700), Math.max(1, Math.ceil(totalMin(plan) / 200)));
+  }
   initTracks({}); $('pInsert').value = S.on_insert || 'menu'; location.hash = '#planner'; renderPlan();
   api('/api/tracks', { entries: mix.map((e) => ({ server_id: e.server_id, id: e.id })) }).then((t) => { initTracks(t); renderTracks(); }).catch(() => {});
 }
@@ -557,17 +593,34 @@ function defaultLabel(group, d) {
   if (plan.kind === 'season') { const ns = es.map((e) => e.number ?? 0), lo = Math.min(...ns), hi = Math.max(...ns);
     return `${tidy(plan.title)}S${pad(es[0].season)}E${pad(lo)}${hi !== lo ? '-' + pad(hi) : ''}`; }
   if (plan.kind === 'movie') return tidy(plan.title);
+  if (plan.kind === 'features') { const names = group.map((i) => tidy(plan.entries[i].name)); const both = names.join('And');
+    return both.length <= 32 ? both : names.map((n) => n.slice(0, Math.floor(30 / names.length))).join('_'); }
   return `${tidy($('pTitle').value || plan.title)}${plan.sizes.length > 1 ? d + 1 : ''}`;
 }
 function quality(mins) {
   const usable = (opt.disc_type === 'dvd9' ? 7850 : 4300) * 8 * 0.96, k = Math.min(8000, usable * 1000 / (mins * 60) - 508);
   return k >= 5000 ? ['Excellent', 'good'] : k >= 3500 ? ['Great', 'good'] : k >= 2500 ? ['Good', 'muted'] : k >= 1500 ? ['Fair', 'err'] : ['Too long', 'err'];
 }
+function dlHint() {
+  const m = window.driveNow && window.driveNow.media, el = $('dlHint');
+  if (!el) return;
+  const dl = m && m.present && m.blank && m.dual_layer;
+  if (dl && opt.disc_type === 'dvd5') {
+    el.hidden = false;
+    el.innerHTML = `A dual-layer blank is in the drive. <a href="#" onclick="opt.disc_type='dvd9'; renderPills(); renderPlan(); return false" style="color:var(--accent)">Use DVD-9</a> for twice the room: more per disc, or a sharper picture.`;
+  } else if (m && m.present && m.blank && !m.dual_layer && opt.disc_type === 'dvd9') {
+    el.hidden = false; el.innerHTML = '<span class="err">The blank in the drive is single-layer (4.7 GB). A DVD-9 disc needs a dual-layer blank.</span>';
+  } else el.hidden = true;
+}
 function renderPlan() {
-  $('planEmpty').hidden = !!plan; $('planBox').hidden = !plan; $('mixSwitch').hidden = !mix.length || (plan && plan.kind === 'mix');
+  $('planEmpty').hidden = !!plan; $('planBox').hidden = !plan;
+  if (!plan && mix.length) { const movies = mix.length >= 2 && mix.length <= 4 && mix.every(isMovie);
+    $('planEmpty').innerHTML = `<div class="row" style="justify-content:space-between; align-items:center"><span>You have ${mix.length} title${mix.length > 1 ? 's' : ''} waiting${movies ? ' for a ' + FEATURE_WORD[mix.length].toLowerCase() : ' in your mix'}.</span><button class="primary" onclick="openMix()">${movies ? 'Plan the ' + FEATURE_WORD[mix.length].toLowerCase() : 'Plan the mix'} →</button></div>`; } $('mixSwitch').hidden = !mix.length || (plan && (plan.kind === 'mix' || plan.kind === 'features'));
   if (!plan) return;
   if (document.activeElement !== $('pTitle')) $('pTitle').value = plan.title;
   $('pCount').textContent = plan.sizes.length;
+  const feat = plan.kind === 'features';
+  $('pDiscCtl').style.display = feat ? 'none' : ''; $('pBalance').style.display = feat ? 'none' : ''; $('pInterWrap').hidden = !feat;
   const groups = discGroups();
   $('pDiscs').innerHTML = groups.map((g, d) => {
     const mins = g.reduce((a, i) => a + (plan.entries[i].duration || 2700) / 60, 0), q = quality(mins);
@@ -575,15 +628,19 @@ function renderPlan() {
     return `<div class="card"><div class="row" style="justify-content:space-between; align-items:center"><b>Disc ${d + 1} of ${groups.length}</b><span class="${q[1]}">${Math.round(mins)} min · ${q[0]}</span></div>
       <label style="margin:10px 0">DISC NAME<input value="${esc(label)}" maxlength="32" oninput="plan.labels[${d}]=this.value"></label>
       ${g.map((i, k) => { const e = plan.entries[i]; const pos = plan.order.indexOf(i);
+        if (feat) return `<div class="line"><span>${pos === 0 ? '<span class="tag">Plays first</span> ' : `<span class="muted">${pos + 1}.</span> `}${esc(e.name)}${e.year ? ` <span class="muted">(${e.year})</span>` : ''} <span class="muted">· ${Math.round((e.duration || 0) / 60)} min</span></span>
+          <span class="row" style="gap:4px"><button class="small" onclick="move(${pos},-1)" aria-label="Play earlier" ${pos === 0 ? 'disabled' : ''}>↑</button><button class="small" onclick="move(${pos},1)" aria-label="Play later" ${pos === plan.order.length - 1 ? 'disabled' : ''}>↓</button><button class="small" onclick="removeEntry(${pos})" aria-label="Remove">✕</button></span></div>`;
         return `<div class="line"><span>${e.show && plan.kind === 'mix' ? esc(e.show) + ' · S' + pad(e.season) + 'E' + pad(e.number) + ' · ' : e.number != null ? 'E' + pad(e.number) + ' · ' : ''}${esc(e.name)} <span class="muted">· ${Math.round((e.duration || 0) / 60)} min</span></span>
         <span class="row" style="gap:4px"><button class="small" onclick="move(${pos},-1)" aria-label="Move up" ${pos === 0 ? 'disabled' : ''}>↑</button><button class="small" onclick="move(${pos},1)" aria-label="Move down" ${pos === plan.order.length - 1 ? 'disabled' : ''}>↓</button>${plan.kind === 'mix' ? `<button class="small" onclick="removeEntry(${pos})" aria-label="Remove">✕</button>` : ''}</span></div>`; }).join('')}
     </div>`; }).join('');
   $('pBuild').textContent = `Build ${groups.length} disc${groups.length > 1 ? 's' : ''}`;
+  dlHint();
   $('pCustom').textContent = plan.spec ? '✓ Using your custom design' : '';
   renderTracks();
 }
 function discOf(pos) { let at = 0; for (let d = 0; d < plan.sizes.length; d++) { if (pos < at + plan.sizes[d]) return [d, pos - at]; at += plan.sizes[d]; } return [plan.sizes.length - 1, 0]; }
 function move(pos, dir) {
+  if (plan.kind === 'features') { const j = pos + dir; [plan.order[pos], plan.order[j]] = [plan.order[j], plan.order[pos]]; plan.labels = []; renderPlan(); return; }
   const [d, k] = discOf(pos);
   if (dir < 0 && k === 0 && d > 0) { plan.sizes[d - 1]++; plan.sizes[d]--; }          // first on its disc -> end of previous disc
   else if (dir > 0 && k === plan.sizes[d] - 1 && d < plan.sizes.length - 1) { plan.sizes[d + 1]++; plan.sizes[d]--; } // last -> start of next
@@ -593,20 +650,24 @@ function move(pos, dir) {
 function removeEntry(pos) {
   const [d] = discOf(pos); const i = plan.order.splice(pos, 1)[0]; plan.sizes[d]--; plan.sizes = plan.sizes.filter((n) => n > 0);
   const e = plan.entries[i]; mix = mix.filter((m) => !(m.id === e.id && m.server_id === e.server_id)); saveMix();
-  if (!plan.order.length) plan = null; renderPlan();
+  if (!plan.order.length) plan = null;
+  else if (plan.kind === 'features') { plan.sizes = [plan.order.length]; if (plan.order.length < 2) plan.kind = 'mix'; else plan.title = FEATURE_WORD[plan.order.length] || plan.title; }
+  renderPlan();
 }
 function setDiscCount(delta) { const k = Math.max(1, Math.min(plan.order.length, plan.sizes.length + delta)); plan.sizes = split(plan.order.map((i) => plan.entries[i].duration || 2700), k); plan.labels = []; renderPlan(); }
 function balance() { setDiscCount(0); }
 async function buildPlan() {
   const groups = discGroups();
-  const body = { kind: plan.kind, title: $('pTitle').value || plan.title, subtitle: plan.kind === 'mix' ? null : plan.subtitle, template: $('pTemplate').value,
+  const body = { kind: plan.kind, title: $('pTitle').value || plan.title, subtitle: plan.kind === 'mix' || plan.kind === 'features' ? null : plan.subtitle, template: $('pTemplate').value,
     disc_type: opt.disc_type, subtitles: true,
     audio_langs: (plan.audio || []).filter((a) => a.on).map((a) => a.lang),
     subtitle_langs: (plan.subs || []).filter((x) => x.on).map((x) => x.lang),
     menu: (() => { const m = plan.spec ? clone(plan.spec) : { standard: S.standard || 'ntsc', behaviour: { after_title: S.after_title || 'menu' } };
-      m.behaviour = { ...(m.behaviour || {}), on_insert: $('pInsert').value }; return m; })(),
+      m.behaviour = { ...(m.behaviour || {}), on_insert: $('pInsert').value };
+      if (plan.kind === 'features') m.behaviour.intermission = $('pInter').checked;
+      return m; })(),
     discs: groups.map((g, d) => ({ label: plan.labels[d] ?? defaultLabel(g, d), entries: g.map((i) => ({ server_id: plan.entries[i].server_id, id: plan.entries[i].id })) })) };
-  try { await api('/api/build', body); if (plan.kind === 'mix') { mix = []; saveMix(); } plan = null; location.hash = '#queue'; refresh(); }
+  try { await api('/api/build', body); if (plan.kind === 'mix' || plan.kind === 'features') { mix = []; saveMix(); } plan = null; location.hash = '#queue'; refresh(); }
   catch (e) { $('pMsg').textContent = e.message; }
 }
 async function renderLibVis() {
@@ -746,17 +807,17 @@ function designPlan() {
   if (!plan) return;
   if (plan.spec) dspec = clone(plan.spec); else startFrom($('pTemplate').value, false);
   dspec.behaviour = { ...(dspec.behaviour || {}), on_insert: $('pInsert').value };
-  if (plan.kind === 'mix') designFor({ fromPlan: true, title: $('pTitle').value || 'Mix', entries: plan.order.map((i) => ({ server_id: plan.entries[i].server_id, id: plan.entries[i].id })) });
+  if (plan.kind === 'mix' || plan.kind === 'features') designFor({ fromPlan: true, features: plan.kind === 'features', title: $('pTitle').value || plan.title, entries: plan.order.map((i) => ({ server_id: plan.entries[i].server_id, id: plan.entries[i].id })) });
   else designFor({ fromPlan: true, title: plan.title, item: current, season: plan.entries[0].season });
 }
 async function loadDesignContent() {
   if (!dCtx) return;
   $('dMsg').textContent = dCtx.entries ? 'Getting artwork for every title in the mix…' : 'Getting artwork…';
   try {
-    const body = dCtx.entries ? { entries: dCtx.entries, title: dCtx.title } :
+    const body = dCtx.entries ? { entries: dCtx.entries, title: dCtx.title, features: !!dCtx.features } :
       { server_id: serverId, item_id: dCtx.item.id, season: dCtx.item.kind === 'series' && $('dSeason').value !== '' ? Number($('dSeason').value) : (dCtx.season ?? null) };
     dcontent = await api('/api/design/content', body);
-    if (dCtx.entries && dspec && !dCtx.collageSet) { dCtx.collageSet = true; if (!plan?.spec) { dspec.background.kind = 'collage'; renderPanel(); } }
+    if (dCtx.entries && !dCtx.features && dspec && !dCtx.collageSet) { dCtx.collageSet = true; if (!plan?.spec) { dspec.background.kind = 'collage'; renderPanel(); } }
     $('dMsg').textContent = ''; redraw(false);
   } catch (e) { $('dMsg').textContent = e.message; }
 }
@@ -797,7 +858,7 @@ async function drawNow() {
   try {
     const pages = await api('/api/menu/pages', { spec: dspec, content: dcontent, page: 'main' });
     if (!pages.some((p) => p.id === dpage)) dpage = 'main';
-    const name = (p) => p.kind === 'main' && p.id === 'main' ? 'Main menu' : p.kind === 'setup' ? 'Audio & subtitles' : (p.kind === 'episodes' ? 'Episodes' : 'Scenes') + (p.of > 1 ? ' ' + p.page : '');
+    const name = (p) => p.label ? p.label : p.kind === 'main' && p.id === 'main' ? 'Main menu' : p.kind === 'setup' ? 'Audio & subtitles' : (p.kind === 'episodes' ? 'Episodes' : 'Scenes') + (p.of > 1 ? ' ' + p.page : '');
     $('dPages').innerHTML = pages.map((p) => `<button data-p="${p.id}" class="${p.id === dpage ? 'on' : ''}">${name(p)}</button>`).join('');
     $('dPages').querySelectorAll('button').forEach((b) => b.onclick = () => { dpage = b.dataset.p; drawNow(); });
     const blob = await api('/api/menu/preview', { spec: dspec, content: dcontent, page: dpage });
@@ -905,7 +966,13 @@ async function refresh() {
   const isos = await api('/api/isos').catch(() => []);
   $('isos').innerHTML = isos.map((i) => `<div class="line"><span>${esc(i.name)} <span class="muted">· ${i.gb} GB</span></span><span class="row" style="gap:8px"><button class="small" onclick="deleteIso('${esc(i.name)}')">Delete</button><button class="primary small" onclick="burn('${esc(i.name)}')">Burn</button></span></div>`).join('') || '<p class="muted">None yet.</p>';
 }
-async function burn(iso) { try { await api('/api/burn', { iso }); refresh(); } catch (e) { alert(e.message); } }
+async function burn(iso, confirm = false) {
+  const r = await fetch('/api/burn', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ iso, confirm }) });
+  const d = await r.json().catch(() => ({}));
+  if (r.ok) { refresh(); return; }
+  if (d.detail && d.detail.code === 'dual_layer') { if (window.confirm(d.detail.message)) burn(iso, true); return; }
+  alert(typeof d.detail === 'string' ? d.detail : (d.detail && d.detail.message) || r.statusText);
+}
 
 // ---------- settings
 const HELP = { plex: ['PLEX TOKEN', 'http://192.168.25.6:32400', 'In Plex Web: open any movie → ⋯ → Get Info → View XML. The token is the X-Plex-Token at the end of the address.'],
@@ -977,7 +1044,7 @@ async function init() {
   await loadTemplates();
   startFrom('classic'); saveMix();
   $('pTemplate').onchange = () => { if (plan) { plan.spec = null; renderPlan(); } };
-  $('pTitle').oninput = () => { plan.title = $('pTitle').value; if (plan.kind === 'mix') { plan.labels = []; renderPlan(); } };
+  $('pTitle').oninput = () => { plan.title = $('pTitle').value; if (plan.kind === 'mix' || plan.kind === 'features') { plan.labels = []; renderPlan(); } };
   loadServers();
   stats(); setInterval(stats, 3000);
   refresh(); setInterval(refresh, 2000); setInterval(refreshJobLogs, 3000); setInterval(loadLogs, 5000);

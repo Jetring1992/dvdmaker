@@ -30,6 +30,7 @@ class Template(str, Enum):
     KIDS = "kids"                  # chunky rounded buttons, bright colours
     MINIMAL = "minimal"            # plain background, small type, nothing else
     RETRO = "retro"                # pixel font, VHS-era colours
+    DOUBLE_FEATURE = "double_feature"  # old-cinema marquee: posters in lights, for several movies
 
 
 class ButtonStyle(str, Enum):
@@ -171,6 +172,7 @@ class Behaviour(BaseModel):
     on_insert: OnInsert = OnInsert.MENU
     after_title: AfterTitle = AfterTitle.MENU
     timeout: int = Field(0, ge=0, le=600, description="seconds of no input before Play All starts; 0 = never")
+    intermission: bool = True  # double features: a short "Intermission · up next" card between movies in Play All
 
 
 class MenuSpec(BaseModel):

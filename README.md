@@ -12,6 +12,8 @@
 - **Discs that play everywhere.** NTSC or PAL MPEG-2 at sane bitrates (≤ 8 Mbps), AC-3 audio, DVD-R friendly, 16:9 menus with a letterboxed highlight stream for old 4:3 TVs.
 - **Proper film motion.** 23.976 fps sources get *soft pulldown* like commercial DVDs, instead of duplicated frames (`src/dvdmaker/encode/pulldown.py`).
 - **Seasons split across discs**, balanced by runtime and a quality floor you pick (best picture / balanced / fewer discs).
+- **Double features.** Put 2 to 4 movies on one disc: a poster menu (with a cinema-marquee template), each movie's own menu and scene selection, and Play All with an optional intermission card. Movies are ordered oldest first; change the order in the planner.
+- **Mix discs** of episodes from different shows, and **scene marks** added through long movies and episodes, placed on shot changes.
 - **GPU encoding where the hardware allows it:**
 
   | Hardware | Decode, HDR→SDR, resize | MPEG-2 encode |
@@ -21,7 +23,7 @@
   | Intel Arc / Core Ultra, AMD, none | CPU | CPU |
 
   Everything runs in one pass, with no intermediate file.
-- **Burn, verify, eject.** It reads every disc back and compares it with the image.
+- **Burn, verify, eject.** It reads every disc back and compares it with the image. Dual-layer blanks are detected: it asks before putting a single-layer image on one, suggests DVD-9 when one is loaded, and burns them gently.
 
 ## Menus
 

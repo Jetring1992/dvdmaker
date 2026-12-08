@@ -231,9 +231,35 @@ async def season_contents(server: MediaServer, show_id: str, season: int, folder
     return contents, disc_plan
 
 
+async def _features_content(clients: dict, items: List[tuple], art: Path, mappings: List[PathMapping],
+                            title: Optional[str], scene_every: float) -> DiscContent:
+    """A double (triple, ...) feature: every movie keeps its own artwork, scenes and scene pictures."""
+    titles = []
+    for n, (sid, it) in enumerate(items, start=1):
+        srv, tag = clients[sid], f"f{n:02d}"
+        src = resolve_path(it.path or "", list(mappings))
+        backdrop = await _fetch(srv, it.images.get("backdrop"), art / f"{tag}-backdrop.jpg")
+        titles.append(DiscTitle(
+            name=it.name, duration=it.duration, source=src, year=str(it.year) if it.year else None,
+            synopsis=it.overview, backdrop=backdrop, thumb=backdrop,
+            poster=await _fetch(srv, it.images.get("poster"), art / f"{tag}-poster.jpg"),
+            logo=await _fetch(srv, it.images.get("logo"), art / f"{tag}-logo.png"),
+            chapters=await _chapters(srv, it, src, art, tag, scene_every)))
+    first_sid, first = items[0]
+    word = {2: "Double", 3: "Triple", 4: "Quadruple"}.get(len(items))
+    return DiscContent(
+        title=title or (f"{word} Feature" if word else "Movie Night"), features=True,
+        backdrop=titles[0].backdrop, poster=titles[0].poster,
+        theme_song=await _fetch(clients[first_sid], first.theme_song, art / "theme.mp3"),
+        titles=titles,
+        audio_tracks=[Track(lang=a.lang, label=_track_label(a.lang, a.title, a.channels)) for a in first.audio[:2]],
+    )
+
+
 async def entries_content(clients: dict, entries: List[tuple], folder: str | Path, mappings: List[PathMapping] = (),
                           title: Optional[str] = None, subtitle: Optional[str] = None, disc_index: int = 1,
-                          disc_count: int = 1, mix: bool = False, scene_every: float = 300.0) -> DiscContent:
+                          disc_count: int = 1, mix: bool = False, scene_every: float = 300.0,
+                          features: bool = False) -> DiscContent:
     """A disc made of chosen episodes and/or movies: (server_id, item_id) pairs, possibly from several shows.
 
     Season discs get the show's artwork; mixes use the first item's artwork and number nothing.
@@ -241,6 +267,8 @@ async def entries_content(clients: dict, entries: List[tuple], folder: str | Pat
     art = Path(folder)
     art.mkdir(parents=True, exist_ok=True)
     items = [(sid, await clients[sid].item(iid)) for sid, iid in entries]
+    if features and len(items) > 1:
+        return await _features_content(clients, items, art, mappings, title, scene_every)
     if len(items) == 1 and items[0][1].kind in ("movie", "video") and not mix:
         return await movie_content(clients[items[0][0]], items[0][1].id, art, mappings, scene_every=scene_every)
     first_sid, first = items[0]

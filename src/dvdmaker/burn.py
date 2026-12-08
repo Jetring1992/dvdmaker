@@ -24,6 +24,16 @@ class MediaInfo(BaseModel):
     kind: str = ""        # e.g. "DVD-R Sequential", "DVD+R Double Layer"
     capacity_bytes: int = 0
 
+    @property
+    def dual_layer(self) -> bool:
+        k = self.kind.upper()
+        return "DOUBLE LAYER" in k or "DUAL LAYER" in k or " DL" in f" {k}" or self.capacity_bytes > 5_000_000_000
+
+    def model_dump(self, **kw):  # include dual_layer for the web page
+        d = super().model_dump(**kw)
+        d["dual_layer"] = self.dual_layer
+        return d
+
 
 def _run(cmd: List[str], timeout: int = 30) -> subprocess.CompletedProcess:
     return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
@@ -66,10 +76,26 @@ def media(device: str) -> MediaInfo:
                      kind=kind.group(1).strip() if kind else "", capacity_bytes=int(cap.group(1)) * 2048 if cap else 0)
 
 
-def burn_command(device: str, iso: str, speed: int = 4, layer_break: Optional[int] = None) -> List[str]:
+SINGLE_LAYER_BYTES = 4_700_000_000
+DL_SPEED = 2.4
+
+
+def fit_problem(iso_bytes: int, media: MediaInfo) -> Optional[str]:
+    """Why this image and this blank don't go together, or None."""
+    if media.capacity_bytes and iso_bytes > media.capacity_bytes:
+        return (f"The disc image is {iso_bytes / 1e9:.1f} GB but the blank holds {media.capacity_bytes / 1e9:.1f} GB. "
+                "Use a dual-layer (8.5 GB) blank, or build it as DVD-5.")
+    return None
+
+
+def wastes_dual_layer(iso_bytes: int, media: MediaInfo) -> bool:
+    return media.dual_layer and iso_bytes <= SINGLE_LAYER_BYTES
+
+
+def burn_command(device: str, iso: str, speed: float = 4, layer_break: Optional[int] = None) -> List[str]:
     # notray: growisofs normally pops the tray open and shut after burning; slim USB drives
     # can't pull their tray back in, which leaves no disc to read back and check
-    cmd = ["growisofs", "-dvd-compat", "-use-the-force-luke=notray"] + ([f"-speed={speed}"] if speed else [])  # 0 = max
+    cmd = ["growisofs", "-dvd-compat", "-use-the-force-luke=notray"] + ([f"-speed={speed:g}"] if speed else [])  # 0 = max
     if layer_break:
         cmd.append(f"-use-the-force-luke=break:{layer_break}")
     return cmd + ["-Z", f"{device}={iso}"]
@@ -87,7 +113,7 @@ def set_booktype_dvdrom(device: str) -> bool:
 _PROGRESS = re.compile(r"\(\s*([\d.]+)%\)\s*@([\d.]+)x")
 
 
-def burn(device: str, iso: str, speed: int = 4, layer_break: Optional[int] = None,
+def burn(device: str, iso: str, speed: float = 4, layer_break: Optional[int] = None,
          progress: Optional[Callable[[float, str], None]] = None) -> None:
     from dvdmaker.logs import log
 
@@ -103,7 +129,13 @@ def burn(device: str, iso: str, speed: int = 4, layer_break: Optional[int] = Non
         if m and progress:
             progress(float(m.group(1)) / 100, f"{m.group(2)}x")
         elif line.strip():
-            log.info("growisofs: %s", line.rstrip())
+            text = line.strip()
+            if text.startswith(":-("):
+                log.error("growisofs: %s", text)
+            elif text.startswith(":-?") or "stuck" in text.lower():
+                log.warning("growisofs: %s", text)
+            else:
+                log.info("growisofs: %s", text)
     if proc.wait() != 0:
         log.error("Burn failed (growisofs exit %s)", proc.returncode)
         raise RuntimeError("burn failed:\n" + "".join(tail))

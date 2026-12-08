@@ -31,7 +31,8 @@ def _lang(code: str) -> str:
     return table.get(code, code[:2])
 
 
-def dvdauthor_xml(author: MenuAuthor, menus: List[MenuFile], titles: List[str], dest: str) -> str:
+def dvdauthor_xml(author: MenuAuthor, menus: List[MenuFile], titles: List[str], dest: str,
+                  extra: Sequence[str] = ()) -> str:
     spec, content = author.spec, author.content
     fmt = "pal" if spec.standard == TVStandard.PAL else "ntsc"
     wide = spec.aspect == AspectRatio.RATIO_16_9
@@ -51,16 +52,22 @@ def dvdauthor_xml(author: MenuAuthor, menus: List[MenuFile], titles: List[str], 
         lines.append(f"        <vob file={quoteattr(mpg)} chapters={quoteattr(chaps)}/>")
         lines.append(f"        <post>{author.title_post(i, n)}</post>")
         lines.append("      </pgc>")
+    for j, mpg in enumerate(extra, start=n + 1):  # intermission cards between double-feature movies
+        lines.append("      <pgc>")
+        lines.append(f"        <vob file={quoteattr(mpg)}/>")
+        lines.append(f"        <post>{author.title_post(j, n)}</post>")
+        lines.append("      </pgc>")
     lines += ["    </titles>", "  </titleset>", "</dvdauthor>"]
     return "\n".join(lines) + "\n"
 
 
-def build_video_ts(author: MenuAuthor, menus: List[MenuFile], titles: List[str], out_dir: str | Path) -> Path:
+def build_video_ts(author: MenuAuthor, menus: List[MenuFile], titles: List[str], out_dir: str | Path,
+                   extra: Sequence[str] = ()) -> Path:
     out = Path(out_dir)
     if out.exists():
         shutil.rmtree(out)
     xml = author.dir / "dvdauthor.xml"
-    xml.write_text(dvdauthor_xml(author, menus, titles, str(out)))
+    xml.write_text(dvdauthor_xml(author, menus, titles, str(out), extra))
     r = subprocess.run(["dvdauthor", "-x", str(xml)], capture_output=True, text=True,
                        env={"VIDEO_FORMAT": "PAL" if author.spec.standard == TVStandard.PAL else "NTSC",
                             "PATH": "/usr/bin:/bin:/usr/local/bin"})

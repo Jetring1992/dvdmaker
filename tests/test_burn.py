@@ -84,3 +84,59 @@ def test_short_read_falls_back_to_reading_the_drive_directly(tmp_path, monkeypat
     assert c.ok and c.how == "direct"
     c = burn.verify(str(tmp_path / "sr0"), iso)  # no generic device: reports how far it got
     assert not c.ok and c.read == 1_000_000 and c.differ_at is None
+
+
+def test_dual_layer_blanks():
+    dl = burn.MediaInfo(present=True, blank=True, kind="DVD+R Double Layer", capacity_bytes=8_547_991_552)
+    sl = burn.MediaInfo(present=True, blank=True, kind="DVD-R Sequential", capacity_bytes=4_707_319_808)
+    assert dl.dual_layer and not sl.dual_layer and dl.model_dump()["dual_layer"] is True
+    assert burn.wastes_dual_layer(3_600_000_000, dl) and not burn.wastes_dual_layer(7_000_000_000, dl)
+    assert burn.fit_problem(7_000_000_000, sl) and not burn.fit_problem(4_200_000_000, sl)
+    assert "-speed=2.4" in burn.burn_command("/dev/sr0", "a.iso", burn.DL_SPEED)
+
+
+def test_burn_asks_before_using_a_dual_layer_blank(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from dvdmaker import api, config
+
+    iso = tmp_path / "small.iso"
+    iso.write_bytes(b"\0" * 4096)
+    monkeypatch.setattr(config, "OUTPUT_DIR", tmp_path)
+    monkeypatch.setattr(api.burn, "drives", lambda: [api.burn.Drive(device="/dev/sr0", generic="/dev/sg5")])
+    monkeypatch.setattr(api.burn, "media", lambda d: api.burn.MediaInfo(present=True, blank=True, kind="DVD+R Double Layer",
+                                                                       capacity_bytes=8_547_991_552))
+    started = []
+    monkeypatch.setattr(api.threading, "Thread", lambda target, args=(), daemon=True: type("T", (), {"start": lambda self: started.append(target)})())
+    c = TestClient(api.app)
+    r = c.post("/api/burn", json={"iso": "small.iso"})
+    assert r.status_code == 409 and r.json()["detail"]["code"] == "dual_layer"
+    assert not any(j.title == "Burn small.iso" for j in api._jobs.values())  # nothing left in the queue
+    r = c.post("/api/burn", json={"iso": "small.iso", "confirm": True})
+    assert r.status_code == 200 and started
+
+
+def test_drive_trouble_is_a_warning(monkeypatch, tmp_path):
+    import logging
+
+    out = tmp_path / "growisofs"
+    out.write_text("#!/bin/sh\necho ':-? more than 50% of space will be *wasted*!'\n"
+                   "echo ':-? the LUN appears to be stuck writing LBA=d92c0h, keep retrying in 30ms'\n"
+                   "echo 'builtin_dd: done'\n")
+    out.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}:{__import__('os').environ['PATH']}")
+    seen = []
+
+    class H(logging.Handler):
+        def emit(self, r):
+            seen.append((r.levelname, r.getMessage()))
+
+    from dvdmaker.logs import log
+    h = H()
+    log.addHandler(h)
+    try:
+        burn.burn("/dev/null", "x.iso", 4)
+    finally:
+        log.removeHandler(h)
+    levels = {m.split(": ", 1)[1][:12]: lvl for lvl, m in seen if m.startswith("growisofs:")}
+    assert levels[":-? more tha"] == "WARNING" and levels[":-? the LUN "] == "WARNING" and levels["builtin_dd: "] == "INFO"

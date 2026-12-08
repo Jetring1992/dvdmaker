@@ -210,6 +210,9 @@ class MenuAuthor:
         if a.kind == "play":
             return back + f"g1 = 0; jump title {int(a.arg) + 1};"
         if a.kind == "scene":
+            if isinstance(a.arg, str) and ":" in a.arg:  # double features: "movie:chapter"
+                k, ch = a.arg.split(":")
+                return back + f"g1 = 0; jump title {int(k) + 1} chapter {int(ch)};"
             return back + f"g1 = 0; jump title 1 chapter {int(a.arg)};"
         if a.kind == "page":
             return f"jump menu {self.renderer.page_index(str(a.arg))};"
@@ -256,8 +259,48 @@ class MenuAuthor:
         out += ["    </menus>", "  </vmgm>"]
         return "\n".join(out)
 
+    @property
+    def intermissions(self) -> bool:
+        c = self.content
+        return c.features and len(c.titles) > 1 and self.spec.behaviour.intermission
+
+    def intermission_clips(self, audio_streams: int = 1, seconds: float = 8.0) -> List[str]:
+        """Double features: one short card per gap between movies ("Intermission · Up next").
+        They become extra titles after the movies, with as many (silent) audio streams as the movies."""
+        if not self.intermissions:
+            return []
+        pal = self.spec.standard == TVStandard.PAL
+        fps = "25" if pal else "30000/1001"
+        sar = ("64/45" if self.wide else "16/15") if pal else ("32/27" if self.wide else "8/9")
+        out = []
+        for k in range(1, len(self.content.titles)):
+            still = self.dir / f"intermission-{k}.png"
+            self.renderer.intermission(k).save(still)
+            mpg = self.dir / f"intermission-{k}.mpg"
+            cmd = ["ffmpeg", "-hide_banner", "-y", "-nostdin", "-loop", "1", "-framerate", fps, "-i", str(still)]
+            for _ in range(max(1, audio_streams)):
+                cmd += ["-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=48000"]
+            cmd += ["-map", "0:v"] + sum((["-map", f"{i + 1}:a"] for i in range(max(1, audio_streams))), [])
+            cmd += ["-vf", f"setsar={sar},format=yuv420p", "-t", f"{seconds:.2f}", "-r", fps,
+                    "-c:v", "mpeg2video", "-b:v", "4000k", "-maxrate", "8000k", "-bufsize", "1835k",
+                    "-g", "12" if pal else "15", "-aspect", "16:9" if self.wide else "4:3",
+                    "-c:a", "ac3", "-b:a", "192k", "-ar", "48000", "-ac", "2",
+                    "-f", "dvd", "-muxrate", "10080000", "-packetsize", "2048", str(mpg)]
+            _run(cmd)
+            out.append(str(mpg))
+        return out
+
     def title_post(self, index: int, count: int) -> str:
         """What happens when title `index` (1-based) ends."""
+        c = self.content
+        if c.features:
+            n = len(c.titles)
+            if index > n:  # an intermission card: on to the next movie
+                return f"jump title {index - n + 1};"
+            if index == n:
+                return "g1 = 0; call vmgm menu entry title;"
+            nxt = n + index if self.intermissions else index + 1
+            return f"if (g1 == 1) jump title {nxt}; call vmgm menu entry title;"
         last = index == count
         if self.spec.behaviour.after_title == AfterTitle.NEXT and not last:
             return f"jump title {index + 1};"

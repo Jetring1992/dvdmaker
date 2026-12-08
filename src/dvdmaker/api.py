@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import os
 import re
 import threading
 import time
@@ -252,7 +253,7 @@ class PreviewRequest(BaseModel):
 @app.post("/api/menu/pages")
 def menu_pages(req: PreviewRequest):
     r = MenuRenderer(req.spec, req.content)
-    return [{"id": p.id, "kind": p.kind, "page": p.page_no, "of": p.page_count} for p in r.plans]
+    return [{"id": p.id, "kind": p.kind, "page": p.page_no, "of": p.page_count, "label": r.page_label(p)} for p in r.plans]
 
 
 @app.post("/api/menu/preview", responses={200: {"content": {"image/png": {}}}})
@@ -381,7 +382,7 @@ def list_jobs():
 
 
 @app.post("/api/jobs/{job_id}/burn", response_model=Job)
-def burn_job(job_id: str):
+def burn_job(job_id: str, confirm: bool = False):
     job = _jobs.get(job_id)
     if not job or not job.iso:
         raise HTTPException(404, "no finished disc image for that job")
@@ -389,8 +390,22 @@ def burn_job(job_id: str):
     device = s.drive or (burn.drives()[0].device if burn.drives() else None)
     if not device:
         raise HTTPException(409, "no optical drive found")
-    if not burn.media(device).blank:
+    media = burn.media(device)
+    if not media.blank:
         raise HTTPException(409, "put a blank disc in the drive first")
+    size = os.path.getsize(job.iso)
+    problem = burn.fit_problem(size, media)
+    if problem:
+        raise HTTPException(409, problem)
+    if burn.wastes_dual_layer(size, media) and not confirm:
+        raise HTTPException(409, {"code": "dual_layer", "message":
+                                  f"The blank in the drive is dual-layer ({media.kind}), but this image is single-layer size "
+                                  f"({size / 1e9:.1f} GB). It will burn fine, just slower and using an 8.5 GB disc. "
+                                  "Burn it anyway?"})
+    speed = s.burn_speed
+    if media.dual_layer and s.dual_layer_slow and (speed == 0 or speed > burn.DL_SPEED):
+        speed = burn.DL_SPEED
+        log.info("Dual-layer blank: burning at %sx so the switch between layers goes smoothly", speed)
 
     def run():
         ejected, unchecked = False, None
@@ -398,7 +413,8 @@ def burn_job(job_id: str):
             job.state, job.stage = "burning", "Burning"
             if s.booktype_dvdrom and "+R" in burn.media(device).kind:
                 burn.set_booktype_dvdrom(device)
-            burn.burn(device, job.iso, s.burn_speed,
+            threading.Thread(target=_watch_stall, args=(job, media.dual_layer), daemon=True).start()
+            burn.burn(device, job.iso, speed,
                       progress=lambda f, sp: (setattr(job, "progress", f), setattr(job, "stage", f"Burning at {sp}"),
                                              _track(job, "burn", f)))
             if s.verify:
@@ -582,7 +598,11 @@ def _auto_burn(job: Job):
     job.state, job.stage = "waiting_for_disc", "Waiting for a blank disc"
     for _ in range(6 * 60 * 6):
         if burn.media(device).blank:
-            burn_job(job.id)
+            try:
+                burn_job(job.id, confirm=True)  # nobody to ask: a dual-layer blank is fine, just slower
+            except HTTPException as e:
+                job.state, job.error = "failed", str(e.detail)
+                log.error("Automatic burn of %s didn't start: %s", job.title, e.detail)
             return
         time.sleep(10)
 
@@ -598,8 +618,27 @@ def make(req: MakeRequest):
     return job
 
 
+def _watch_stall(job: "Job", dual_layer: bool) -> None:
+    """If a burn stops moving for 2 minutes, say so in the Queue instead of showing a frozen bar."""
+    last, since, warned = job.progress, time.time(), False
+    while job.state == "burning":
+        time.sleep(10)
+        if job.progress != last:
+            last, since = job.progress, time.time()
+            if warned:
+                warned = False
+                log.info("The drive is writing again")
+        elif not warned and time.time() - since > 120:
+            warned = True
+            job.stage = ("The drive is struggling" + (": on dual-layer discs this is usually the switch between "
+                         "layers, and it often carries on by itself" if dual_layer else "; it may carry on by itself"))
+            log.warning("No burn progress for 2 minutes at %.0f%%%s", job.progress * 100,
+                        " (dual-layer disc: probably the layer change)" if dual_layer else "")
+
+
 class BurnISO(BaseModel):
     iso: str
+    confirm: bool = False  # burn even though the blank is dual-layer and the image is single-layer size
 
 
 @app.post("/api/burn", response_model=Job)
@@ -609,7 +648,11 @@ def burn_iso(req: BurnISO):
         raise HTTPException(404, "no such disc image")
     job = Job(id=uuid.uuid4().hex[:10], title=f"Burn {iso.name}", created=time.time(), iso=str(iso), state="waiting_for_disc")
     _jobs[job.id] = job
-    return burn_job(job.id)
+    try:
+        return burn_job(job.id, confirm=req.confirm)
+    except HTTPException:
+        _jobs.pop(job.id, None)
+        raise
 
 
 @app.get("/api/isos")
@@ -793,6 +836,7 @@ class DesignLoad(BaseModel):
     season: Optional[int] = None
     entries: Optional[List[dict]] = None  # a mix: [{"server_id", "id"}]
     title: Optional[str] = None
+    features: bool = False  # the entries are movies for a double feature
 
 
 _design_cache: Dict[str, DiscContent] = {}
@@ -807,17 +851,18 @@ async def design_content(req: DesignLoad):
     if req.entries:
         from dvdmaker.media.content import entries_content
 
-        key = "mix:" + ",".join(f"{e.get('server_id')}:{e['id']}" for e in req.entries)
+        key = ("features:" if req.features else "mix:") + ",".join(f"{e.get('server_id')}:{e['id']}" for e in req.entries)
         if key not in _design_cache:
             clients = {x.id: _client(x) for x in s.servers}
             try:
                 c = await entries_content(clients, [(e.get("server_id") or s.servers[0].id, e["id"]) for e in req.entries[:24]],
                                           config.WORK_DIR / "art" / ("mix-" + uuid.uuid4().hex[:8]), s.path_mappings,
-                                          title=req.title or "Mix", mix=True, scene_every=s.scene_every * 60)
+                                          title=req.title or ("" if req.features else "Mix"), mix=not req.features,
+                                          scene_every=s.scene_every * 60, features=req.features)
             except FileNotFoundError as e:
                 raise HTTPException(404, str(e))
             _design_cache[key] = c
-        c = _design_cache[key].model_copy(update={"title": req.title or "Mix"})
+        c = _design_cache[key].model_copy(update={"title": req.title or _design_cache[key].title})
         return c
     key = f"{req.server_id}:{req.item_id}:{req.season}"
     if key in _design_cache:
@@ -980,11 +1025,12 @@ async def plan_item(req: PlanSeason):
             raise HTTPException(404, "no seasons found")
         eps = sorted([e for e in await server.children(season.id) if e.kind == "episode"], key=lambda e: e.index or 0)
         entries = [{"server_id": srv.id, "id": e.id, "name": e.name, "show": it.name, "season": season.index,
-                    "number": e.index, "duration": e.duration, "thumb": e.images.get("thumb")} for e in eps]
+                    "number": e.index, "duration": e.duration, "thumb": e.images.get("thumb"), "kind": "episode"} for e in eps]
         title, subtitle = it.name, season.name or f"Season {season.index}"
     else:
         entries = [{"server_id": srv.id, "id": it.id, "name": it.name, "show": None, "season": None, "number": None,
-                    "duration": it.duration, "thumb": it.images.get("poster")}]
+                    "duration": it.duration, "thumb": it.images.get("poster"), "kind": "movie",
+                    "year": it.year}]
         title, subtitle = it.name, str(it.year) if it.year else None
     p = plan([e["duration"] or 2700 for e in entries], req.disc_type, req.priority)
     tracks = await _tracks(server, [e["id"] for e in entries[:1]])
@@ -1034,7 +1080,7 @@ class BuildDisc(BaseModel):
 
 
 class BuildRequest(BaseModel):
-    kind: str = "season"  # season | movie | mix
+    kind: str = "season"  # season | movie | mix | features (2-4 movies, each with its own menu)
     title: str = ""
     subtitle: Optional[str] = None
     discs: List[BuildDisc]
@@ -1085,7 +1131,7 @@ def _run_build(job: Job, req: BuildRequest, n: int):
                                             config.WORK_DIR / "art" / name, s.path_mappings,
                                             title=req.title or None, subtitle=req.subtitle, disc_index=n,
                                             disc_count=len(req.discs), mix=req.kind == "mix",
-                                            scene_every=s.scene_every * 60))
+                                            scene_every=s.scene_every * 60, features=req.kind == "features"))
             spec = resolve_spec(req.template, req.menu)
 
             def progress(stage, frac):

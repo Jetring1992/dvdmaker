@@ -28,6 +28,7 @@ DESCRIPTIONS = {
     Template.KIDS: "Big friendly buttons and bright colours",
     Template.MINIMAL: "Plain background, small type, nothing else",
     Template.RETRO: "Pixel type and VHS-era colours",
+    Template.DOUBLE_FEATURE: "Old-cinema marquee with the posters in lights, for double features",
 }
 
 
@@ -96,6 +97,16 @@ def preset(t: Template) -> MenuSpec:
             buttons=ButtonOptions(
                 style=ButtonStyle.ARROW, align=Align.CENTER, font="Press Start 2P", size=Size.S,
                 color="#7CE3FF", highlight_color="#FF5CA8", select_color="#FFD23F", uppercase=True,
+            ),
+        )
+    if t == Template.DOUBLE_FEATURE:
+        return MenuSpec(
+            template=t,
+            background=Background(kind=BackgroundKind.ART, dim=62, blur=10),
+            text=TextOptions(position=TitlePosition.TOP_CENTER, size=Size.L, font="Bebas Neue", color="#FFE7A3"),
+            buttons=ButtonOptions(
+                style=ButtonStyle.PILL, layout=ButtonLayout.HORIZONTAL, align=Align.CENTER, font="Oswald",
+                uppercase=True, highlight_color="#FFD23F", select_color="#FFFFFF",
             ),
         )
     raise ValueError(t)

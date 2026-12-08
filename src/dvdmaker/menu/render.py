@@ -47,6 +47,8 @@ DEFAULT_LABELS = {
     "prev": "Previous",
     "next": "Next",
     "subs_off": "Subtitles Off",
+    "all_movies": "All Movies",
+    "movie_menu": "Movie Menu",
 }
 
 TITLE_PX = {Size.S: 34, Size.M: 46, Size.L: 60, Size.XL: 80}
@@ -100,6 +102,7 @@ class PagePlan:
     items: List[int] = field(default_factory=list)
     page_no: int = 1
     page_count: int = 1
+    title: int = 0  # double features: which movie the page belongs to
 
 
 @dataclass
@@ -187,9 +190,10 @@ def _threshold(layer: Image.Image, color: str) -> Image.Image:
 
 
 class MenuRenderer:
-    def __init__(self, spec: MenuSpec, content: DiscContent):
+    def __init__(self, spec: MenuSpec, content: DiscContent, movie_page: bool = False):
         self.spec = spec
         self.content = content
+        self.movie_page = movie_page  # one movie's own menu inside a double feature
         pal = spec.standard == TVStandard.PAL
         self.H = 576 if pal else 480
         self.W = 720
@@ -200,6 +204,8 @@ class MenuRenderer:
         my = round(self.H * (0.10 if spec.safe_area else 0.05))
         self.safe: Rect = (mx, my, self.DW - mx, self.H - my)
         self.labels = {**DEFAULT_LABELS, **spec.buttons.labels}
+        if movie_page:  # inside a movie's pages, "Main Menu" means that movie's menu
+            self.labels["main"] = self.labels.get("movie_menu", DEFAULT_LABELS["movie_menu"])
 
     # ---- sizes and fonts
 
@@ -232,6 +238,8 @@ class MenuRenderer:
 
     @cached_property
     def plans(self) -> List[PagePlan]:
+        if self.content.features:
+            return self._feature_plans()
         c, p, t = self.content, self.spec.pages, self.spec.template
         series = c.is_series
         grid_main = series and t == Template.EPISODE_GRID
@@ -253,6 +261,194 @@ class MenuRenderer:
         if self.has_setup:
             plans.append(PagePlan("setup", "setup"))
         return plans
+
+    # ---- double features: a poster menu, then each movie's own menus
+
+    def _feature_plans(self) -> List[PagePlan]:
+        plans = [PagePlan("main", "features", list(range(len(self.content.titles))))]
+        for k in range(len(self.content.titles)):
+            plans.append(PagePlan(f"movie-{k}", "movie", [k], title=k))
+            for cp in self.movie(k).plans:
+                if cp.kind == "scenes":
+                    plans.append(PagePlan(f"scenes-{k}-{cp.page_no}", "scenes", cp.items, cp.page_no, cp.page_count, title=k))
+        if self.has_setup:
+            plans.append(PagePlan("setup", "setup"))
+        return plans
+
+    def movie(self, k: int) -> "MenuRenderer":
+        """A renderer for one movie's own pages, drawn with that movie's artwork."""
+        cache = self.__dict__.setdefault("_movies", {})
+        if k not in cache:
+            c, t = self.content, self.content.titles[k]
+            mc = DiscContent(title=t.name, year=t.year, synopsis=t.synopsis,
+                             backdrop=t.backdrop or c.backdrop, poster=t.poster, logo=t.logo, theme_song=c.theme_song,
+                             titles=[t], audio_tracks=c.audio_tracks, subtitle_tracks=c.subtitle_tracks)
+            cache[k] = MenuRenderer(self.spec, mc, movie_page=True)
+        return cache[k]
+
+    def page_label(self, plan: PagePlan) -> str:
+        """A name for the page in the designer's tabs."""
+        if plan.kind == "features":
+            return "Main menu"
+        if plan.kind == "movie":
+            return self.content.titles[plan.title].name
+        if plan.kind == "setup":
+            return "Audio & subtitles"
+        if plan.kind == "scenes" and self.content.features:
+            name = self.content.titles[plan.title].name
+            return f"{name} · scenes" + (f" {plan.page_no}" if plan.page_count > 1 else "")
+        if plan.kind == "main":
+            return "Main menu"
+        base = "Episodes" if plan.kind == "episodes" else "Scenes"
+        return base + (f" {plan.page_no}" if plan.page_count > 1 else "")
+
+    def _render_movie_page(self, plan: PagePlan) -> "RenderedPage":
+        """Render one of a movie's pages with its own renderer, then point its buttons at this disc's pages."""
+        k = plan.title
+        child = self.movie(k)
+        cid = "main" if plan.kind == "movie" else f"scenes-{plan.page_no}"
+        page = child.render(next(p for p in child.plans if p.id == cid))
+        ids = {"main": f"movie-{k}", "setup": "setup", "__all__": "main"}
+        for b in page.buttons:
+            a = b.action
+            if a.kind == "play":
+                b.action = Action("play", k)
+            elif a.kind == "scene":
+                b.action = Action("scene", f"{k}:{a.arg}")
+            elif a.kind == "page":
+                arg = str(a.arg)
+                b.action = Action("page", ids.get(arg, f"scenes-{k}-{arg.split('-')[-1]}" if arg.startswith("scenes-") else arg))
+        page.id, page.kind = plan.id, plan.kind
+        return page
+
+    def _layout_features(self, layer: Image.Image, plan: PagePlan) -> List[Button]:
+        """Posters side by side; each opens that movie's menu. Play All and Audio & Subtitles below."""
+        c, t = self.content, self.spec.template
+        x0, y0, x1, y1 = self.safe
+        layer.alpha_composite(self._gradient("bottom", 170, 0.5))
+        title_layer = Image.new("RGBA", layer.size, (0, 0, 0, 0))
+        used = self._draw_title_block(title_layer, (x0, y0, x1, y1), Align.CENTER, "top")
+        if t == Template.DOUBLE_FEATURE:
+            self._marquee(layer, used)
+        layer.alpha_composite(title_layer)
+
+        f = self.button_font()
+        nav = [Button("play_all", self.label("play_all"), Action("play_all"), font=f)]
+        if self.has_setup:
+            nav.append(Button("setup", self.label("setup"), Action("page", "setup"), font=f))
+        nav_area = self._place_label_buttons(nav, (x0, used[3], x1, y1), ButtonLayout.HORIZONTAL, Align.CENTER,
+                                             anchor="bottom", gap=self.px(26))
+
+        n = max(1, len(c.titles))
+        marquee = t == Template.DOUBLE_FEATURE
+        fpad = self.px(16) if marquee else 0  # room for the lit frame around each poster
+        cap_h = self.px(40)
+        top = used[3] + (self.px(14) + fpad + self.px(10) if marquee else self.px(18))  # below the sign
+        bottom = nav_area[1] - self.px(16)
+        gap = self.px(34 if n <= 2 else 22) + 2 * fpad
+        ph = max(self.px(60), bottom - top - cap_h - fpad)
+        pw = round(ph * 2 / 3)
+        if pw * n + gap * (n - 1) > x1 - x0:
+            pw = (x1 - x0 - gap * (n - 1)) // n
+            ph = round(pw * 3 / 2)
+        total = pw * n + gap * (n - 1)
+        px0 = x0 + (x1 - x0 - total) // 2
+        py0 = top + max(0, (bottom - top - cap_h - fpad - ph) // 2)
+        name_font = fonts.load(self.spec.buttons.font, self.px(16))
+        small = self.body_font(12)
+        tiles: List[Button] = []
+        for k, title in enumerate(c.titles):
+            rx = px0 + k * (pw + gap)
+            rect = (rx, py0, rx + pw, py0 + ph)
+            if t == Template.DOUBLE_FEATURE:
+                self._bulb_frame(layer, rect)
+            img = _open(title.poster) or _open(title.backdrop) or _open(title.thumb)
+            if img is not None:
+                self._paste_image(layer, img, rect, radius=self.px(4))
+            else:
+                ImageDraw.Draw(layer).rounded_rectangle(rect, radius=self.px(4), fill=(30, 34, 44, 235))
+                nf = fonts.load(self.spec.text.font, self.px(24))
+                for i, ln in enumerate(_wrap(nf, title.name, pw - self.px(16), 3)):
+                    ImageDraw.Draw(layer).text((rx + pw // 2, py0 + ph // 2 - self.px(30) + i * self.px(30)), ln, font=nf,
+                                               fill=(225, 228, 234, 255), anchor="mm")
+            name = _fit_text(name_font, title.name.upper() if self.spec.buttons.uppercase else title.name, pw + gap - self.px(8))
+            nw = round(name_font.getlength(name))
+            cy = py0 + ph + fpad
+            self._text(layer, (rx + (pw - nw) // 2, cy + self.px(6)), name, name_font, self.spec.buttons.color, True)
+            if title.year:
+                yw = round(small.getlength(title.year))
+                self._text(layer, (rx + (pw - yw) // 2, cy + self.px(26)), title.year, small, "#C9CDD4", True)
+            b = Button(f"mv{k}", title.name, Action("page", f"movie-{k}"), font=f)
+            b.tile = rect
+            b.rect = (rect[0] - self.px(6), rect[1] - self.px(6), rect[2] + self.px(6), rect[3] + self.px(6))
+            tiles.append(b)
+        for i, b in enumerate(nav):
+            self._draw_label_button(layer, b, i)
+        return tiles + nav
+
+    def _bulbs(self, layer: Image.Image, rect: Rect, step: int, r: int):
+        """Little marquee light bulbs around a rectangle."""
+        d = ImageDraw.Draw(layer)
+        x0, y0, x1, y1 = rect
+        glow = Image.new("RGBA", layer.size, (0, 0, 0, 0))
+        g = ImageDraw.Draw(glow)
+        pts = []
+        for x in range(x0, x1 + 1, step):
+            pts += [(x, y0), (x, y1)]
+        for y in range(y0 + step, y1, step):
+            pts += [(x0, y), (x1, y)]
+        for (x, y) in pts:
+            g.ellipse((x - r * 2, y - r * 2, x + r * 2, y + r * 2), fill=(255, 200, 90, 90))
+        layer.alpha_composite(glow.filter(ImageFilter.GaussianBlur(r * 1.5)))
+        for (x, y) in pts:
+            d.ellipse((x - r, y - r, x + r, y + r), fill=(255, 236, 170, 255))
+
+    def _bulb_frame(self, layer: Image.Image, rect: Rect):
+        pad = self.px(12)
+        fr = (rect[0] - pad, rect[1] - pad, rect[2] + pad, rect[3] + pad)
+        ImageDraw.Draw(layer).rounded_rectangle(fr, radius=self.px(6), fill=(64, 10, 16, 235),
+                                                outline=(196, 150, 70, 255), width=self.px(2))
+        self._bulbs(layer, (fr[0] + self.px(5), fr[1] + self.px(5), fr[2] - self.px(5), fr[3] - self.px(5)),
+                    self.px(16), max(2, self.px(2.4)))
+
+    def _marquee(self, layer: Image.Image, used: Rect):
+        """The title on a lit cinema marquee sign."""
+        padx, pady = self.px(30), self.px(14)
+        sign = (used[0] - padx, used[1] - pady, used[2] + padx, used[3] + pady)
+        ImageDraw.Draw(layer).rounded_rectangle(sign, radius=self.px(10), fill=(90, 14, 22, 240),
+                                                outline=(214, 170, 80, 255), width=self.px(3))
+        self._bulbs(layer, (sign[0] + self.px(7), sign[1] + self.px(7), sign[2] - self.px(7), sign[3] - self.px(7)),
+                    self.px(18), max(2, self.px(2.6)))
+
+    def intermission(self, next_title: int) -> Image.Image:
+        """The card shown between movies during Play All, as a 720-wide DVD frame."""
+        c, W, H = self.content, self.DW, self.H
+        t = c.titles[next_title]
+        img = self.background.convert("RGBA")
+        img.alpha_composite(Image.new("RGBA", (W, H), (0, 0, 0, 150)))
+        x0, y0, x1, y1 = self.safe
+        big = fonts.load(self.spec.text.font, self.px(64))
+        word = "INTERMISSION"
+        bw = round(big.getlength(word))
+        asc, desc = big.getmetrics()
+        ty = y0 + self.px(10)
+        if self.spec.template == Template.DOUBLE_FEATURE:
+            self._marquee(img, ((W - bw) // 2, ty, (W + bw) // 2, ty + asc + desc))
+        self._text(img, ((W - bw) // 2, ty), word, big, self.spec.text.color, True)
+        poster = _open(t.poster) or _open(t.backdrop)
+        top = ty + asc + desc + self.px(40)
+        sf = self.body_font(18)
+        nf = fonts.load(self.spec.buttons.font, self.px(30))
+        line2 = _fit_text(nf, t.name, x1 - x0)
+        if poster is not None:
+            ph = y1 - top - self.px(70)
+            pw = round(ph * 2 / 3)
+            self._paste_image(img, poster, ((W - pw) // 2, top, (W + pw) // 2, top + ph), radius=self.px(4))
+            top += ph + self.px(14)
+        up = "Up next"
+        self._text(img, ((W - round(sf.getlength(up))) // 2, top), up, sf, "#C9CDD4", True)
+        self._text(img, ((W - round(nf.getlength(line2))) // 2, top + self.px(22)), line2, nf, self.spec.buttons.color, True)
+        return img.convert("RGB").resize((self.W, self.H), Image.LANCZOS)
 
     def page_index(self, page_id: str) -> int:
         """1-based menu number for dvdauthor."""
@@ -665,6 +861,8 @@ class MenuRenderer:
                 btns.append(Button("scenes", self.label("scenes"), Action("page", "scenes-1"), font=f))
         if self.has_setup:
             btns.append(Button("setup", self.label("setup"), Action("page", "setup"), font=f))
+        if self.movie_page:
+            btns.append(Button("all", self.label("all_movies"), Action("page", "__all__"), font=f))
         return btns
 
     def _layout_main(self, layer: Image.Image) -> List[Button]:
@@ -677,7 +875,7 @@ class MenuRenderer:
 
         if t == Template.CLASSIC:
             layer.alpha_composite(self._gradient("left", 200, 0.7))
-        elif t in (Template.CINEMATIC, Template.KIDS):
+        elif t in (Template.CINEMATIC, Template.KIDS, Template.DOUBLE_FEATURE):
             layer.alpha_composite(self._gradient("bottom", 190, 0.45))
         elif t == Template.RETRO:
             self._retro_grid(layer)
@@ -705,7 +903,8 @@ class MenuRenderer:
             b_anchor = "center"
         else:
             breg = (text_region[0], used[3] + gap, text_region[2], text_region[3])
-            b_anchor = "bottom" if t in (Template.CLASSIC, Template.CINEMATIC, Template.KIDS, Template.SCRAPBOOK) else "top"
+            b_anchor = "bottom" if t in (Template.CLASSIC, Template.CINEMATIC, Template.KIDS, Template.SCRAPBOOK,
+                                         Template.DOUBLE_FEATURE) else "top"
             if t == Template.RETRO:
                 b_anchor = "center"
         area = self._place_label_buttons(btns, breg, bopt.layout, bopt.align, anchor=b_anchor)
@@ -888,9 +1087,13 @@ class MenuRenderer:
     # ---- public
 
     def render(self, plan: PagePlan) -> RenderedPage:
+        if self.content.features and (plan.kind == "movie" or plan.kind == "scenes"):
+            return self._render_movie_page(plan)
         W, H = self.DW, self.H
         overlay = self._shade_layer()
-        if plan.kind == "main":
+        if plan.kind == "features":
+            btns = self._layout_features(overlay, plan)
+        elif plan.kind == "main":
             btns = self._layout_main(overlay)
         elif plan.kind == "episodes":
             btns = self._layout_episodes(overlay, plan)

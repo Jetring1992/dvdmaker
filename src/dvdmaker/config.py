@@ -37,6 +37,7 @@ class Settings(BaseModel):
     # drive & burning
     drive: Optional[str] = None
     burn_speed: int = 4
+    dual_layer_slow: bool = True  # dual-layer blanks burn at 2.4x at most: easier on the switch between layers
     verify: bool = True
     eject: bool = True
     booktype_dvdrom: bool = True
