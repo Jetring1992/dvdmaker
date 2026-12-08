@@ -68,7 +68,9 @@ def media(device: str) -> MediaInfo:
 
 
 def burn_command(device: str, iso: str, speed: int = 4, layer_break: Optional[int] = None) -> List[str]:
-    cmd = ["growisofs", "-dvd-compat"] + ([f"-speed={speed}"] if speed else [])  # 0 = drive's maximum
+    # notray: growisofs normally pops the tray open and shut after burning; slim USB drives
+    # can't pull their tray back in, which leaves no disc to read back and check
+    cmd = ["growisofs", "-dvd-compat", "-use-the-force-luke=notray"] + ([f"-speed={speed}"] if speed else [])  # 0 = max
     if layer_break:
         cmd.append(f"-use-the-force-luke=break:{layer_break}")
     return cmd + ["-Z", f"{device}={iso}"]
@@ -123,6 +125,35 @@ def verify(device: str, iso: str, progress: Optional[Callable[[float], None]] = 
     expected = _sha256_file(iso)
     got = _sha256_file(device, limit=size, progress=progress)
     return got == expected
+
+
+def disc_readable(device: str) -> bool:
+    try:
+        with open(device, "rb") as f:
+            return len(f.read(2048)) == 2048
+    except OSError:
+        return False
+
+
+def wait_for_disc(device: str, seconds: int = 300, waiting: Optional[Callable[[], None]] = None) -> bool:
+    """After a burn the drive may reload the disc or leave its tray open. Try to close the
+    tray, then wait until the disc can be read again."""
+    import time
+
+    try:
+        _run(["eject", "-t", device], 30)  # close the tray (no effect on slot or slim drives)
+    except (OSError, subprocess.SubprocessError):
+        pass
+    end = time.time() + seconds
+    told = False
+    while time.time() < end:
+        if disc_readable(device):
+            return True
+        if waiting and not told and time.time() > end - seconds + 15:
+            waiting()
+            told = True
+        time.sleep(3)
+    return False
 
 
 def eject(device: str) -> None:

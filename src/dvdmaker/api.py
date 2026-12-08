@@ -262,6 +262,7 @@ class Job(BaseModel):
     progress: float = 0.0
     iso: Optional[str] = None
     error: Optional[str] = None
+    note: Optional[str] = None  # shown on finished jobs, e.g. "burned but not checked"
     created: float = 0.0
     discs: List[dict] = []
     server_id: Optional[str] = None
@@ -324,8 +325,19 @@ def burn_job(job_id: str):
                 burn.set_booktype_dvdrom(device)
             burn.burn(device, job.iso, s.burn_speed, progress=lambda f, sp: setattr(job, "progress", f))
             if s.verify:
-                job.state = "verifying"
-                if not burn.verify(device, job.iso, progress=lambda f: setattr(job, "progress", f)):
+                job.state, job.progress, job.stage = "verifying", 0.0, "Waiting for the drive to reload the disc"
+                if not burn.wait_for_disc(device, waiting=lambda: setattr(
+                        job, "stage", "The drive opened its tray. Push it closed so the disc can be checked")):
+                    job.state, job.note = "done", ("Burned, but not checked: the drive's tray stayed open. "
+                                                   "The disc is most likely fine; try it in a player.")
+                    notify.send("done", "Disc burned", f"{job.title} is burned (not checked).")
+                    return
+                job.stage = "Reading the disc back and comparing it with the image"
+                try:
+                    ok = burn.verify(device, job.iso, progress=lambda f: setattr(job, "progress", f))
+                except OSError as e:
+                    raise RuntimeError(f"couldn't read the disc back to check it ({e.strerror})") from e
+                if not ok:
                     raise RuntimeError("the disc didn't read back correctly; try a new blank")
             if s.eject:
                 burn.eject(device)

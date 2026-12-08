@@ -727,6 +727,7 @@ async function refresh() {
           `<button class="small" onclick="removeJob('${j.id}', '${j.state}')" aria-label="${['done', 'failed', 'cancelled'].includes(j.state) ? 'Remove' : 'Cancel'}" title="${['done', 'failed', 'cancelled'].includes(j.state) ? 'Remove' : 'Cancel'}">✕</button>`}</span></div>
       ${!['done', 'failed', 'cancelled'].includes(j.state) ? `<div class="muted">${esc(j.stage)}</div><div class="bar"><div style="width:${Math.round(j.progress * 100)}%"></div></div>` : ''}
       ${j.error ? `<div class="err">${esc(j.error)}</div>` : ''}
+      ${j.note ? `<div class="muted">${esc(j.note)}</div>` : ''}
       ${(j.discs || []).filter((d) => !d.previews).map((d) => `<div class="muted">${esc(d.name)} ready to burn</div>`).join('')}
     </div>`).join('') || '<p class="muted">Nothing yet.</p>';
   if (previewJob) {
