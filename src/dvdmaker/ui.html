@@ -197,7 +197,9 @@
           <div><h3>DISC TYPE</h3><div class="pills" data-opt="disc_type" data-opts="dvd5:DVD-5 · 4.7 GB|dvd9:DVD-9 · 8.5 GB"></div>
             <p class="muted" id="dlHint" style="margin:6px 0 0; font-size:13px" hidden></p></div>
           <div><h3>AUDIO TO KEEP</h3><div id="pAudio" class="muted">—</div></div>
-          <div><h3>SUBTITLES TO KEEP</h3><div id="pSubs" class="muted">—</div></div>
+          <div><h3>SUBTITLES TO KEEP</h3><div id="pSubs" class="muted">—</div>
+            <label class="check" style="margin-top:8px"><input type="checkbox" id="pSubsOn">Subtitles on when the disc starts</label>
+            <p class="muted" style="margin:4px 0 0; font-size:13px">Off: they stay hidden until turned on with the remote's Subtitle button or the menu.</p></div>
           <div><h3>MENU</h3><select id="pTemplate" class="tplSel2" style="width:100%"></select>
             <div class="row" style="margin-top:8px"><button class="small" onclick="designPlan()">Design this menu →</button><span class="good" id="pCustom"></span></div></div>
           <div><h3>WHEN THE DISC GOES IN</h3><select id="pInsert" style="width:100%">
@@ -320,6 +322,7 @@
         </div>
         <div><h3>WHEN THE DISC GOES IN</h3><div class="pills" data-setpill="on_insert" data-opts="menu:Show menu|play:Autoplay first title|play_all:Autoplay everything"></div></div>
         <div><h3>WHEN AN EPISODE ENDS</h3><div class="pills" data-setpill="after_title" data-opts="menu:Back to menu|next:Next episode"></div></div>
+        <label class="check"><input type="checkbox" data-set="subtitles_on">Subtitles on when a disc starts (off: hidden until turned on with the remote)</label>
         <div><h3>SCENE MARKS</h3><div class="pills" data-setpill="scene_every" data-opts="0:Only the file's chapters|3:Every 3 min|5:Every 5 min|10:Every 10 min"></div>
           <p class="muted" style="margin:6px 0 0; font-size:13px">Adds scenes through movies and episodes where the file has few chapters, placed on a cut between shots. Used by Scene Selection and the remote's skip buttons.</p></div>
       </div>
@@ -557,7 +560,7 @@ async function planFromItem() {
   try {
     const r = await api('/api/plan/item', { server_id: serverId, item_id: current.id, season: current.kind === 'series' ? Number($('season').value) : null, disc_type: opt.disc_type, priority: opt.priority });
     plan = { kind: r.kind, title: r.title, subtitle: r.subtitle, entries: r.entries, order: r.entries.map((_, i) => i), sizes: r.discs.map((d) => d.length), labels: [] };
-    initTracks(r);
+    initTracks(r); initSubsOn();
     $('makeMsg').textContent = ''; $('pTemplate').value = opt.template; $('pInsert').value = S.on_insert || 'menu';
     if (itemSpec && itemSpec.id === current.id) { plan.spec = clone(itemSpec.spec); $('pInsert').value = plan.spec.behaviour?.on_insert || $('pInsert').value; }
     location.hash = '#planner';
@@ -576,7 +579,7 @@ function openMix() {
     plan = { kind: 'mix', title: 'Mix', subtitle: null, entries: mix.slice(), order: mix.map((_, i) => i), sizes: [], labels: [] };
     plan.sizes = split(plan.order.map((i) => plan.entries[i].duration || 2700), Math.max(1, Math.ceil(totalMin(plan) / 200)));
   }
-  initTracks({}); $('pInsert').value = S.on_insert || 'menu'; location.hash = '#planner'; renderPlan();
+  initTracks({}); initSubsOn(); $('pInsert').value = S.on_insert || 'menu'; location.hash = '#planner'; renderPlan();
   api('/api/tracks', { entries: mix.map((e) => ({ server_id: e.server_id, id: e.id })) }).then((t) => { initTracks(t); renderTracks(); }).catch(() => {});
 }
 function totalMin(p) { return p.entries.reduce((a, e) => a + (e.duration || 2700) / 60, 0); }
@@ -612,6 +615,7 @@ function dlHint() {
     el.hidden = false; el.innerHTML = '<span class="err">The blank in the drive is single-layer (4.7 GB). A DVD-9 disc needs a dual-layer blank.</span>';
   } else el.hidden = true;
 }
+function initSubsOn() { $('pSubsOn').checked = !!S.subtitles_on; }
 function renderPlan() {
   $('planEmpty').hidden = !!plan; $('planBox').hidden = !plan;
   if (!plan && mix.length) { const movies = mix.length >= 2 && mix.length <= 4 && mix.every(isMovie);
@@ -665,6 +669,7 @@ async function buildPlan() {
     menu: (() => { const m = plan.spec ? clone(plan.spec) : { standard: S.standard || 'ntsc', behaviour: { after_title: S.after_title || 'menu' } };
       m.behaviour = { ...(m.behaviour || {}), on_insert: $('pInsert').value };
       if (plan.kind === 'features') m.behaviour.intermission = $('pInter').checked;
+      m.behaviour.subtitles_on = $('pSubsOn').checked;
       return m; })(),
     discs: groups.map((g, d) => ({ label: plan.labels[d] ?? defaultLabel(g, d), entries: g.map((i) => ({ server_id: plan.entries[i].server_id, id: plan.entries[i].id })) })) };
   try { await api('/api/build', body); if (plan.kind === 'mix' || plan.kind === 'features') { mix = []; saveMix(); } plan = null; location.hash = '#queue'; refresh(); }

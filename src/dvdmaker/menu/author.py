@@ -239,6 +239,9 @@ class MenuAuthor:
             OnInsert.PLAY: "g1 = 0; g2 = 0; jump title 1;",
             OnInsert.PLAY_ALL: "g1 = 1; g2 = 0; jump title 1;",
         }[s.behaviour.on_insert]
+        # Set the subtitle state ourselves: otherwise many players switch subtitles on when their
+        # language matches the player's own language setting. 64 = show stream 0; 0 = stream 0, hidden.
+        fpc = ("subtitle = 64; " if s.behaviour.subtitles_on else "subtitle = 0; ") + fpc
         out = [f"  <vmgm>", f"    <fpc>{fpc}</fpc>", "    <menus>", f"      {video}",
                '      <audio format="ac3" lang="en"/>']
         if subp:

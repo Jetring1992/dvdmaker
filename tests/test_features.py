@@ -128,3 +128,11 @@ def test_too_many_scenes_are_thinned_to_99_chapters(tmp_path, art):
     a = MenuAuthor(MenuSpec.from_template("classic"), DiscContent(title="Show", titles=eps), tmp_path)
     pts = a.episode_points
     assert sum(map(len, pts)) <= 99 and all(p[0] == 0 for p in pts) and all(len(p) > 1 for p in pts)
+
+
+def test_subtitles_start_hidden_unless_asked(art, tmp_path):
+    c = _feature(art)
+    a = MenuAuthor(MenuSpec.from_template("classic"), c, tmp_path)
+    assert "<fpc>subtitle = 0; " in a.vmgm_xml([])
+    a.spec.behaviour.subtitles_on = True
+    assert "<fpc>subtitle = 64; " in a.vmgm_xml([])

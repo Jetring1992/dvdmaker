@@ -48,6 +48,7 @@ class Settings(BaseModel):
     audio_langs: List[str] = Field(default_factory=lambda: ["eng"])
     subtitle_langs: List[str] = Field(default_factory=lambda: ["eng"])
     max_subtitles: int = 1
+    subtitles_on: bool = False  # subtitles showing when the disc starts
     # disc defaults
     standard: str = _env_standard()  # first-run default comes from the template's TV standard
     disc_type: str = "dvd5"

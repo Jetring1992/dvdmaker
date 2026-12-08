@@ -171,6 +171,7 @@ class AudioOptions(BaseModel):
 class Behaviour(BaseModel):
     on_insert: OnInsert = OnInsert.MENU
     after_title: AfterTitle = AfterTitle.MENU
+    subtitles_on: bool = False  # off: the disc tells the player to hide subtitles until someone turns them on
     timeout: int = Field(0, ge=0, le=600, description="seconds of no input before Play All starts; 0 = never")
     intermission: bool = True  # double features: a short "Intermission · up next" card between movies in Play All
 
