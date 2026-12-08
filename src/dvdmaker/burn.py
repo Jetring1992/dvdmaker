@@ -10,7 +10,7 @@ import tempfile
 from dataclasses import dataclass
 from typing import Callable, List, Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class Drive(BaseModel):
@@ -167,6 +167,24 @@ class Check(BaseModel):
     differ_at: Optional[int] = None  # first byte that doesn't match, if any
     how: str = ""        # "drive" (block device), "direct" (READ commands) or "sg_dd"
     error: Optional[str] = None  # why the read stopped early, as the drive or tool said it
+    bad_sectors: List[int] = Field(default_factory=list)  # unreadable even after retries (skipped)
+
+    def bad_summary(self) -> str:
+        """e.g. '1 unreadable spot (64 KB) at 69%'"""
+        if not self.bad_sectors:
+            return ""
+        spots, start, prev = [], self.bad_sectors[0], self.bad_sectors[0]
+        for s in self.bad_sectors[1:] + [None]:
+            if s is not None and s - prev <= 64:  # close together: one spot
+                prev = s
+                continue
+            spots.append((start, prev))
+            if s is not None:
+                start = prev = s
+        kb = len(self.bad_sectors) * 2
+        size = f"{kb} KB" if kb < 2048 else f"{kb / 1024:.1f} MB"
+        where = ", ".join(f"{a * 2048 / max(1, self.size) * 100:.0f}%" for a, _ in spots[:5]) + (", …" if len(spots) > 5 else "")
+        return f"{len(spots)} unreadable spot{'s' if len(spots) > 1 else ''} ({size}) at {where} of the disc"
 
     @property
     def complete(self) -> bool:
@@ -238,6 +256,10 @@ def sense_text(sense: bytes) -> str:
     return f"{_SENSE_KEYS.get(key, f'sense key {key}')} (ASC {asc:02X}h/{ascq:02X}h)"
 
 
+class DirectUnsupported(RuntimeError):
+    """The device won't take direct read commands at all (not a disc problem)."""
+
+
 class DirectReader:
     """Reads the disc with READ commands sent straight to the drive (SG_IO), so Linux's idea of
     the disc's size doesn't matter. After a burn with the tray kept shut, Linux still thinks
@@ -260,10 +282,39 @@ class DirectReader:
         hdr = _SgIoHdr(interface_id=ord("S"), dxfer_direction=-3, cmd_len=10, mx_sb_len=32,  # -3: from the drive
                        dxfer_len=n * 2048, dxferp=ctypes.addressof(data), cmdp=ctypes.addressof(cdb),
                        sbp=ctypes.addressof(sense), timeout=60_000)
-        self.ioctl(self.fd, SG_IO, hdr)
+        try:
+            self.ioctl(self.fd, SG_IO, hdr)
+        except OSError as e:  # the command never reached the drive
+            raise DirectUnsupported(e.strerror or str(e)) from e
         if hdr.status or hdr.host_status or (hdr.driver_status & 0xF):
             raise OSError(f"the drive reported {sense_text(sense.raw[:hdr.sb_len_wr])} at sector {lba}")
         return data.raw[: n * 2048 - max(0, hdr.resid)]
+
+    def read_robust(self, lba: int, n: int, tries: int = 3) -> tuple:
+        """Read n sectors, trying again on errors; if a piece still fails, go sector by sector so
+        only the truly unreadable ones are skipped. Returns (data with zeros for bad sectors,
+        bad sector numbers, last error)."""
+        err = None
+        for _ in range(tries):
+            try:
+                got = self._command(lba, n)
+                if len(got) == n * 2048:
+                    return got, [], None
+            except OSError as e:
+                err = str(e)
+        data, bad = bytearray(n * 2048), []
+        for i in range(n):
+            for _ in range(2):
+                try:
+                    one = self._command(lba + i, 1)
+                    if len(one) == 2048:
+                        data[i * 2048:(i + 1) * 2048] = one
+                        break
+                except OSError as e:
+                    err = str(e)
+            else:
+                bad.append(lba + i)
+        return bytes(data), bad, err
 
     def read(self, n: int) -> bytes:
         total = (self.size + 2047) // 2048
@@ -283,6 +334,43 @@ class DirectReader:
 
     def close(self):
         os.close(self.fd)
+
+
+def _check_direct(r: "DirectReader", iso: str, size: int, progress=None,
+                  error_budget: float = 900.0, max_bad: int = 8192) -> Check:
+    """Compare the whole disc with the image through direct reads. A spot that won't read even
+    after retries is skipped and noted, and the check carries on to the end."""
+    import time
+
+    total = (size + 2047) // 2048
+    bad: List[int] = []
+    lba, spent, last_err = 0, 0.0, None
+    with open(iso, "rb") as img:
+        while lba < total:
+            n = min(DirectReader.CHUNK, total - lba)
+            want = img.read(n * 2048)
+            t0 = time.monotonic()
+            data, missing, err = r.read_robust(lba, n)
+            if missing:
+                spent += time.monotonic() - t0
+                last_err = err
+                bad += missing
+            skip = set(missing)
+            for i in range(n):
+                if lba + i in skip:
+                    continue
+                a, b = data[i * 2048:(i + 1) * 2048], want[i * 2048:(i + 1) * 2048]
+                if a[:len(b)] != b:
+                    k = next(j for j in range(len(b)) if a[j] != b[j])
+                    return Check(ok=False, read=(lba + i) * 2048 + k, size=size, differ_at=(lba + i) * 2048 + k,
+                                 bad_sectors=bad)
+            lba += n
+            if progress:
+                progress(min(1.0, lba * 2048 / size))
+            if spent > error_budget or len(bad) > max_bad:
+                return Check(ok=False, read=lba * 2048, size=size, bad_sectors=bad,
+                             error=f"stopped after {len(bad)} unreadable sectors ({last_err})")
+    return Check(ok=not bad, read=size, size=size, bad_sectors=bad, error=last_err if bad else None)
 
 
 def _describe(c: "Check") -> str:
@@ -318,21 +406,25 @@ def verify(device: str, iso: str, progress: Optional[Callable[[float], None]] = 
         try:
             r = DirectReader(device, size)
             try:
-                c = _compare(r, iso, size, progress)
-                c.error = r.error
+                c = _check_direct(r, iso, size, progress)
             finally:
                 r.close()
+        except DirectUnsupported as e:
+            c = Check(ok=False, size=size, error=f"the drive won't take direct read commands here: {e}")
         except OSError as e:
             c = Check(ok=False, size=size, error=f"couldn't send read commands: {e.strerror or e}")
         c.how = "direct"
         (log.info if c.ok or c.differ_at is not None else log.warning)(
-            "Direct read: %s bytes, %s", c.read, _describe(c))
+            "Direct read: %s bytes, %s%s", c.read, _describe(c),
+            f"; {c.bad_summary()}, skipped after retries ({c.bad_sectors[:10]}{'…' if len(c.bad_sectors) > 10 else ''})"
+            if c.bad_sectors else "")
         tries.append(c)
 
-    if not (c.ok or c.differ_at is not None) and generic and os.path.exists(generic):
+    if c.read == 0 and not c.bad_sectors and generic and os.path.exists(generic):  # direct reads didn't work at all
         log.info("Reading again with sg_dd through %s", generic)
         err = tempfile.TemporaryFile()
-        proc = subprocess.Popen(["sg_dd", f"if={generic}", "bs=2048", f"count={size // 2048}", "of=-"],
+        # bpt=32: 64 KB per read; USB drives refuse sg_dd's default 256 KB ("Invalid argument")
+        proc = subprocess.Popen(["sg_dd", f"if={generic}", "bs=2048", "bpt=32", f"count={size // 2048}", "of=-"],
                                 stdout=subprocess.PIPE, stderr=err)
         try:
             c = _compare(proc.stdout, iso, size, progress)
@@ -348,7 +440,7 @@ def verify(device: str, iso: str, progress: Optional[Callable[[float], None]] = 
             "sg_dd read: %s bytes, %s%s", c.read, _describe(c), f"\n{msg[-1500:]}" if msg and not c.ok else "")
         tries.append(c)
 
-    return max(tries, key=lambda t: (t.ok, t.differ_at is not None, t.read))
+    return max(tries, key=lambda t: (t.ok, t.differ_at is not None, t.read, -len(t.bad_sectors)))
 
 
 def disc_readable(device: str) -> bool:

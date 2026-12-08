@@ -451,10 +451,7 @@ def burn_job(job_id: str, confirm: bool = False):
                     raise RuntimeError(f"the disc doesn't match the image: it differs {gb(chk.differ_at)} in "
                                        f"(of {gb(chk.size)}). Try a new blank, or a slower burn speed in Settings.")
                 if not chk.ok:
-                    unchecked = (f"Burned, but only {gb(chk.read)} of {gb(chk.size)} could be read back, so the "
-                                 "check couldn't finish" + (f" ({chk.error})" if chk.error else "") +
-                                 ". Everything that was read matched. Try the disc in a player, or press Check "
-                                 "under Disc images later.")
+                    unchecked = _check_message(chk, burned=True)
             if s.eject:
                 burn.eject(device)
                 ejected = True
@@ -670,6 +667,19 @@ def burn_iso(req: BurnISO):
         raise
 
 
+def _check_message(chk, burned: bool) -> str:
+    """Say what a read-back check found, for a disc that wasn't a perfect match."""
+    gb = lambda b: f"{b / 1e9:.2f} GB"
+    first = "Burned. " if burned else ""
+    if chk.complete and chk.bad_sectors:
+        return (f"{first}Checked to the end: everything matched except {chk.bad_summary()}, which the drive "
+                "couldn't read even after retries. The disc may freeze or skip there; play that part to see. "
+                "If it does, burn a new one (single-layer blanks are more reliable in slim drives).")
+    return (f"{first}Only {gb(chk.read)} of {gb(chk.size)} could be read back, so the check couldn't finish"
+            + (f" ({chk.error})" if chk.error else "") + ". Everything that was read matched. Try the disc in a "
+            "player, or press Check under Disc images later.")
+
+
 @app.post("/api/isos/{name}/check", response_model=Job)
 def check_disc(name: str):
     """Compare a burned disc in the drive with its image, then eject it."""
@@ -701,9 +711,10 @@ def check_disc(name: str):
         elif chk.differ_at is not None:
             job.state, job.error = "failed", (f"The disc doesn't match: it differs {gb(chk.differ_at)} in "
                                               f"(of {gb(chk.size)}). Burn a new one.")
+        elif chk.complete and chk.bad_sectors:
+            job.state, job.note = "done", _check_message(chk, burned=False)
         else:
-            job.state, job.error = "failed", (f"Only {gb(chk.read)} of {gb(chk.size)} could be read"
-                                              + (f": {chk.error}" if chk.error else "") + ". Everything read matched.")
+            job.state, job.error = "failed", _check_message(chk, burned=False)
         if s.eject:
             burn.eject(device)
 

@@ -178,7 +178,7 @@ def test_direct_read_gets_the_whole_disc_when_linux_thinks_it_is_blank(tmp_path,
     assert c.ok and c.how == "direct" and c.read == len(data) and drive.commands > 1
 
 
-def test_direct_read_reports_the_drives_reason(tmp_path, monkeypatch):
+def test_a_bad_spot_is_retried_skipped_and_the_check_goes_on(tmp_path, monkeypatch):
     iso, data = _iso(tmp_path)
     (tmp_path / "sr0").write_bytes(data[:2048])
     drive = _FakeDrive(data, bad_sector=700)
@@ -186,8 +186,39 @@ def test_direct_read_reports_the_drives_reason(tmp_path, monkeypatch):
     real = burn.DirectReader.__init__
     monkeypatch.setattr(burn.DirectReader, "__init__", lambda self, d, size, ioctl=None: real(self, d, size, drive))
     c = burn.verify(str(tmp_path / "sr0"), iso)
-    assert not c.ok and c.differ_at is None and c.read == 672 * 2048  # stopped at the 64 KB block holding sector 700
+    assert not c.ok and c.complete and c.differ_at is None and c.bad_sectors == [700]  # only the one sector
+    assert c.bad_summary().startswith("1 unreadable spot (2 KB) at 46%")
     assert "unreadable spot" in c.error and "11h" in c.error
+
+
+def test_a_weak_spot_that_reads_on_retry_is_fine(tmp_path, monkeypatch):
+    iso, data = _iso(tmp_path)
+    (tmp_path / "sr0").write_bytes(data[:2048])
+    drive = _FakeDrive(data, bad_sector=700)
+    calls = {"n": 0}
+    orig = drive.__call__
+
+    def flaky(fd, req, hdr):  # fails the first time only
+        import ctypes
+        lba = int.from_bytes(ctypes.string_at(hdr.cmdp, 10)[2:6], "big")
+        if lba <= 700 < lba + 32 and calls["n"] == 0:
+            calls["n"] += 1
+            return orig(fd, req, hdr)
+        drive.bad = None
+        r = orig(fd, req, hdr)
+        drive.bad = 700
+        return r
+
+    monkeypatch.setattr(burn, "_flush", lambda d: None)
+    real = burn.DirectReader.__init__
+    monkeypatch.setattr(burn.DirectReader, "__init__", lambda self, d, size, ioctl=None: real(self, d, size, flaky))
+    c = burn.verify(str(tmp_path / "sr0"), iso)
+    assert c.ok and not c.bad_sectors
+
+
+def test_sg_dd_reads_in_pieces_usb_drives_accept():
+    import inspect
+    assert '"bpt=32"' in inspect.getsource(burn.verify)
 
 
 def test_read10_and_sense():
