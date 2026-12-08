@@ -210,7 +210,10 @@
               <option value="play_all">Autoplay everything, then the menu</option></select>
             <p class="muted" style="margin:6px 0 0; font-size:13px">With autoplay, the remote's Menu button still opens the menu.</p></div>
           <div id="pInterWrap" hidden><h3>BETWEEN MOVIES</h3>
-            <label class="check"><input type="checkbox" id="pInter" checked>Intermission card in Play All</label>
+            <label style="display:block; margin-bottom:8px">WHEN A MOVIE ENDS<select id="pAfterMovie" style="width:100%">
+              <option value="next">Start the next movie (from Play All or any movie)</option>
+              <option value="menu">Back to that movie's menu (only Play All goes on)</option></select></label>
+            <label class="check"><input type="checkbox" id="pInter" checked>Intermission card between movies</label>
             <p class="muted" style="margin:6px 0 0; font-size:13px">8 seconds: "Intermission · Up next" with the next poster.</p></div>
         </div>
       </div>
@@ -259,7 +262,9 @@
         <span class="row" style="gap:8px; align-items:center; flex-wrap:wrap">
           <div class="pills" id="logLevel"><button type="button" class="on" data-v="all">Everything</button><button type="button" data-v="problems">Problems only</button></div>
           <input id="logFind" placeholder="Search" style="width:160px">
+          <label class="check" style="margin:0"><input type="checkbox" id="logFollow" checked>Auto-scroll</label>
           <button class="small" onclick="loadLogs()">Refresh</button>
+          <button class="small" onclick="copyText($('logBox').innerText, this)">Copy</button>
           <button class="small" type="button" onclick="location.href='/api/logs/download'">Download</button>
         </span>
       </div>
@@ -578,7 +583,7 @@ function openMix() {
     const order = mix.map((_, i) => i).sort((a, b) => (Number(mix[a].year) || 9999) - (Number(mix[b].year) || 9999) || a - b);
     plan = { kind: 'features', title: FEATURE_WORD[mix.length], subtitle: null, entries: mix.slice(), order, sizes: [mix.length], labels: [] };
     $('pTemplate').value = templates.some((t) => t.id === 'double_feature') ? 'double_feature' : $('pTemplate').value;
-    $('pInter').checked = true;
+    $('pInter').checked = true; $('pAfterMovie').value = 'next';
   } else {
     plan = { kind: 'mix', title: 'Mix', subtitle: null, entries: mix.slice(), order: mix.map((_, i) => i), sizes: [], labels: [] };
     plan.sizes = split(plan.order.map((i) => plan.entries[i].duration || 2700), Math.max(1, Math.ceil(totalMin(plan) / 200)));
@@ -672,7 +677,7 @@ async function buildPlan() {
     subtitle_langs: (plan.subs || []).filter((x) => x.on).map((x) => x.lang),
     menu: (() => { const m = plan.spec ? clone(plan.spec) : { standard: S.standard || 'ntsc', behaviour: { after_title: S.after_title || 'menu' } };
       m.behaviour = { ...(m.behaviour || {}), on_insert: $('pInsert').value };
-      if (plan.kind === 'features') m.behaviour.intermission = $('pInter').checked;
+      if (plan.kind === 'features') { m.behaviour.intermission = $('pInter').checked; m.behaviour.after_title = $('pAfterMovie').value; }
       m.behaviour.subtitles_on = $('pSubsOn').checked;
       return m; })(),
     discs: groups.map((g, d) => ({ label: plan.labels[d] ?? defaultLabel(g, d), entries: g.map((i) => ({ server_id: plan.entries[i].server_id, id: plan.entries[i].id })) })) };
@@ -945,7 +950,7 @@ async function loadLogs(scroll) {
   if (logLevel === 'problems') lines = lines.filter((l) => logClass(l));
   if (q) lines = lines.filter((l) => l.toLowerCase().includes(q));
   box.innerHTML = logHtml(lines) || '<span class="muted">Nothing logged yet.</span>';
-  if (scroll || atEnd) box.scrollTop = box.scrollHeight;
+  if (scroll || atEnd || $('logFollow').checked) box.scrollTop = box.scrollHeight;
 }
 const openLogs = new Set(), jobLogs = {};
 function toggleLog(id) { if (openLogs.has(id)) openLogs.delete(id); else openLogs.add(id); refreshJobLogs(); refresh(); }
@@ -954,8 +959,19 @@ async function refreshJobLogs() {
     const d = await api(`/api/jobs/${id}/log`).catch(() => ({ lines: [] }));
     jobLogs[id] = d.lines;
     const el = document.getElementById('jl-' + id);
-    if (el) { const end = el.scrollTop + el.clientHeight >= el.scrollHeight - 30; el.innerHTML = logHtml(d.lines) || 'Nothing logged yet.'; if (end) el.scrollTop = el.scrollHeight; }
+    if (el) { const end = el.scrollTop + el.clientHeight >= el.scrollHeight - 30; el.innerHTML = logHtml(d.lines) || 'Nothing logged yet.'; if (end || !el.dataset.seen) el.scrollTop = el.scrollHeight; el.dataset.seen = 1; }
   }
+}
+// Copy works on a plain http:// address too, where the newer clipboard API isn't allowed
+async function copyText(text, btn) {
+  let ok = false;
+  try { if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(text); ok = true; } } catch (e) {}
+  if (!ok) {
+    const t = document.createElement('textarea'); t.value = text; t.setAttribute('readonly', ''); t.style.position = 'fixed'; t.style.opacity = '0';
+    document.body.appendChild(t); t.select(); t.setSelectionRange(0, text.length);
+    try { ok = document.execCommand('copy'); } catch (e) {} t.remove();
+  }
+  if (btn) { const was = btn.textContent; btn.textContent = ok ? 'Copied ✓' : 'Couldn’t copy'; setTimeout(() => { btn.textContent = was; }, 1800); }
 }
 function fmtLeft(sec) {
   if (sec < 60) return 'a minute';
@@ -1001,7 +1017,7 @@ async function refresh() {
       ${!['done', 'failed', 'cancelled'].includes(j.state) ? `<div class="muted">${esc(j.stage)}${j.eta != null ? ` · <b style="color:var(--text)">about ${fmtLeft(j.eta)} left</b>` : ''}</div><div class="bar"><div style="width:${Math.round(j.progress * 100)}%"></div></div>` : ''}
       ${j.error ? `<div class="err">${esc(j.error)}</div>` : ''}
       ${j.note ? `<div class="muted">${esc(j.note)}</div>` : ''}
-      <div style="margin-top:6px"><button class="small" type="button" onclick="toggleLog('${j.id}')">${openLogs.has(j.id) ? 'Hide log' : 'Log'}</button></div>
+      <div class="row" style="margin-top:6px; gap:8px"><button class="small" type="button" onclick="toggleLog('${j.id}')">${openLogs.has(j.id) ? 'Hide log' : 'Log'}</button>${openLogs.has(j.id) ? `<button class="small" type="button" onclick="copyText((jobLogs['${j.id}'] || []).join('\\n'), this)">Copy log</button>` : ''}</div>
       ${openLogs.has(j.id) ? `<pre class="logbox small" id="jl-${j.id}">${logHtml(jobLogs[j.id] || []) || 'Loading…'}</pre>` : ''}
       ${(j.discs || []).filter((d) => !d.previews).map((d) => `<div class="muted">${esc(d.name)} ready to burn</div>`).join('')}
     </div>`).join('') || '<p class="muted">Nothing yet.</p>';

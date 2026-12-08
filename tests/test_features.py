@@ -63,6 +63,8 @@ def test_navigation_commands(art, tmp_path):
     assert a.title_post(2, 2) == "g1 = 0; call vmgm menu entry title;"
     a.spec.behaviour.intermission = False
     assert a.title_post(1, 2) == "if (g1 == 1) jump title 2; call vmgm menu entry title;"
+    a.spec.behaviour.after_title = "next"  # "Start the next movie", however movie 1 was started
+    assert a.title_post(1, 2) == "g1 = 1; jump title 2;" and a.title_post(2, 2) == "g1 = 0; call vmgm menu entry title;"
 
 
 @pytest.mark.parametrize("n", [2, 3, 4])

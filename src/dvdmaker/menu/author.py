@@ -357,6 +357,8 @@ class MenuAuthor:
             if index == n:
                 return "g1 = 0; call vmgm menu entry title;"
             nxt = n + index if self.intermissions else index + 1
+            if self.spec.behaviour.after_title == AfterTitle.NEXT:  # always on to the next movie
+                return f"g1 = 1; jump title {nxt};"
             return f"if (g1 == 1) jump title {nxt}; call vmgm menu entry title;"
         last = index == count
         if self.spec.behaviour.after_title == AfterTitle.NEXT and not last:
