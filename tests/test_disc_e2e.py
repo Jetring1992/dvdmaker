@@ -35,3 +35,19 @@ def test_build_disc(tmp_path, art, template):
         out = subprocess.run(["lsdvd", str(iso)], capture_output=True, text=True).stdout
         assert sum(line.startswith("Title: ") for line in out.splitlines()) == 2
         assert "Chapters: 02" in out
+
+
+@pytest.mark.skipif(not (TOOLS and ISO_TOOL), reason="needs ffmpeg, dvdauthor, spumux and genisoimage")
+def test_ts_source_keeps_its_sound(tmp_path):
+    """Broadcast/recorded .ts files often start at a non-zero timestamp; the disc must not come out silent."""
+    src = tmp_path / "ep.ts"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=1280x720:r=24000/1001:d=6",
+                    "-f", "lavfi", "-i", "sine=f=440:d=6:r=48000", "-c:v", "libx264", "-preset", "ultrafast",
+                    "-c:a", "aac", "-ac", "2", "-output_ts_offset", "1.462", "-f", "mpegts", str(src)], check=True)
+    content = DiscContent(title="TS", titles=[DiscTitle(name="TS", source=str(src))])
+    build_disc(content, MenuSpec(), tmp_path / "work", tmp_path / "t.iso", keep_workdir=True)
+    vob = tmp_path / "work" / "DVD" / "VIDEO_TS" / "VTS_01_1.VOB"
+    out = subprocess.run(["ffmpeg", "-i", str(vob), "-map", "0:a:0", "-af", "volumedetect", "-f", "null", "-"],
+                         capture_output=True, text=True).stderr
+    mean = float(out.split("mean_volume:")[1].split("dB")[0])
+    assert mean > -50, f"disc audio is silent ({mean} dB)"
