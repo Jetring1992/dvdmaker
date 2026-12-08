@@ -471,8 +471,8 @@ async function openItem(i) {
   if (!templates.some((t) => t.id === opt.template)) opt.template = 'classic';
   opt.disc_type = S.disc_type || 'dvd5'; opt.priority = S.priority || 'balanced';
   renderPills();
-  $('seasonWrap').style.display = current.kind === 'series' ? '' : 'none';  // (a label's display beats [hidden])
-  $('prioWrap').style.display = current.kind === 'series' ? '' : 'none';
+  $('seasonWrap').hidden = current.kind !== 'series';  // [hidden] wins over any display style (see CSS)
+  $('prioWrap').hidden = current.kind !== 'series';
   if (current.kind === 'series') { $('season').innerHTML = await seasonOptions(current.id); $('season').onchange = loadEpisodes; }
   loadEpisodes();
   location.hash = '#disc'; route();
@@ -633,7 +633,7 @@ function renderPlan() {
   if (document.activeElement !== $('pTitle')) $('pTitle').value = plan.title;
   $('pCount').textContent = plan.sizes.length;
   const feat = plan.kind === 'features';
-  $('pDiscCtl').style.display = feat ? 'none' : ''; $('pBalance').style.display = feat ? 'none' : ''; $('pInterWrap').hidden = !feat;
+  $('pDiscCtl').hidden = feat; $('pBalance').hidden = feat; $('pInterWrap').hidden = !feat;
   const groups = discGroups();
   $('pDiscs').innerHTML = groups.map((g, d) => {
     const mins = g.reduce((a, i) => a + (plan.entries[i].duration || 2700) / 60, 0), q = quality(mins);
