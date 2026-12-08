@@ -97,6 +97,7 @@ def test_build_a_double_feature_disc(tmp_path, art):
     iso = build_disc(c, MenuSpec.from_template("double_feature"), tmp_path / "work", tmp_path / "d.iso", keep_workdir=True)
     xml = (tmp_path / "work" / "menus" / "dvdauthor.xml").read_text()
     assert xml.count("intermission-1.mpg") == 1 and "jump title 3;" in xml
+    assert xml.count('end.mpg" chapters="0"') == 2  # each movie ends with the 2-second black chapter
     if shutil.which("lsdvd"):
         out = subprocess.run(["lsdvd", str(iso)], capture_output=True, text=True).stdout
         assert sum(line.startswith("Title: ") for line in out.splitlines()) == 3  # 2 movies + the intermission

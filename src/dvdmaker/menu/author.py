@@ -277,7 +277,7 @@ class MenuAuthor:
     # episode to the start of the next one. Each episode starts a chapter; a command on its last
     # cell goes back to the menu unless Play All (g1 = 1) or "Next episode" is on.
 
-    MAX_CHAPTERS = 99  # DVD limit per title
+    MAX_CHAPTERS = 98  # DVD limit per title is 99; one is kept for the 2-second end chapter
 
     @property
     def one_stream(self) -> bool:
@@ -326,26 +326,39 @@ class MenuAuthor:
         They become extra titles after the movies, with as many (silent) audio streams as the movies."""
         if not self.intermissions:
             return []
-        pal = self.spec.standard == TVStandard.PAL
-        fps = "25" if pal else "30000/1001"
-        sar = ("64/45" if self.wide else "16/15") if pal else ("32/27" if self.wide else "8/9")
         out = []
         for k in range(1, len(self.content.titles)):
             still = self.dir / f"intermission-{k}.png"
             self.renderer.intermission(k).save(still)
-            mpg = self.dir / f"intermission-{k}.mpg"
-            cmd = ["ffmpeg", "-hide_banner", "-y", "-nostdin", "-loop", "1", "-framerate", fps, "-i", str(still)]
-            for _ in range(max(1, audio_streams)):
-                cmd += ["-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=48000"]
-            cmd += ["-map", "0:v"] + sum((["-map", f"{i + 1}:a"] for i in range(max(1, audio_streams))), [])
-            cmd += ["-vf", f"setsar={sar},format=yuv420p", "-t", f"{seconds:.2f}", "-r", fps,
-                    "-c:v", "mpeg2video", "-b:v", "4000k", "-maxrate", "8000k", "-bufsize", "1835k",
-                    "-g", "12" if pal else "15", "-aspect", "16:9" if self.wide else "4:3",
-                    "-c:a", "ac3", "-b:a", "192k", "-ar", "48000", "-ac", "2",
-                    "-f", "dvd", "-muxrate", "10080000", "-packetsize", "2048", str(mpg)]
-            _run(cmd)
-            out.append(str(mpg))
+            out.append(self._still_clip(still, self.dir / f"intermission-{k}.mpg", seconds, audio_streams))
         return out
+
+    def end_card(self, audio_streams: int = 1, seconds: float = 2.0) -> str:
+        """Two seconds of black (silent) added as a last chapter to every title. Pressing Next on
+        the final real chapter lands here, it ends at once, and the disc moves on: to the menu,
+        or to the next movie. Players won't skip past a title's last chapter by themselves."""
+        from PIL import Image
+
+        still = self.dir / "end.png"
+        Image.new("RGB", (720, self.renderer.H), (0, 0, 0)).save(still)
+        return self._still_clip(still, self.dir / "end.mpg", seconds, audio_streams)
+
+    def _still_clip(self, still: Path, mpg: Path, seconds: float, audio_streams: int) -> str:
+        """A still picture as a DVD title clip, with as many silent audio streams as the movies."""
+        pal = self.spec.standard == TVStandard.PAL
+        fps = "25" if pal else "30000/1001"
+        sar = ("64/45" if self.wide else "16/15") if pal else ("32/27" if self.wide else "8/9")
+        cmd = ["ffmpeg", "-hide_banner", "-y", "-nostdin", "-loop", "1", "-framerate", fps, "-i", str(still)]
+        for _ in range(max(1, audio_streams)):
+            cmd += ["-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=48000"]
+        cmd += ["-map", "0:v"] + sum((["-map", f"{i + 1}:a"] for i in range(max(1, audio_streams))), [])
+        cmd += ["-vf", f"setsar={sar},format=yuv420p", "-t", f"{seconds:.2f}", "-r", fps,
+                "-c:v", "mpeg2video", "-b:v", "4000k", "-maxrate", "8000k", "-bufsize", "1835k",
+                "-g", "12" if pal else "15", "-aspect", "16:9" if self.wide else "4:3",
+                "-c:a", "ac3", "-b:a", "192k", "-ar", "48000", "-ac", "2",
+                "-f", "dvd", "-muxrate", "10080000", "-packetsize", "2048", str(mpg)]
+        _run(cmd)
+        return str(mpg)
 
     def title_post(self, index: int, count: int) -> str:
         """What happens when title `index` (1-based) ends."""

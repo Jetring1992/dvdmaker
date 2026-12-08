@@ -124,8 +124,9 @@ def build_disc(content: DiscContent, spec: MenuSpec, workdir: str | Path, iso_pa
     extra = author.intermission_clips(n_audio)
     if extra:
         log.info("Added %s intermission card(s) between the movies", len(extra))
+    end = author.end_card(n_audio)  # a 2-second black last chapter, so Next at the end goes on
     report("Authoring disc", 0.0)
-    vts = build_video_ts(author, menus, mpgs, work / "DVD", extra)
+    vts = build_video_ts(author, menus, mpgs, work / "DVD", extra, end)
     report("Writing disc image", 0.0)
     label = label or f"{content.title} {content.subtitle or ''} D{content.disc_index}"
     iso = make_iso(vts, iso_path, label)

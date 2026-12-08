@@ -37,7 +37,7 @@ def _lang(code: str) -> str:
 
 
 def dvdauthor_xml(author: MenuAuthor, menus: List[MenuFile], titles: List[str], dest: str,
-                  extra: Sequence[str] = ()) -> str:
+                  extra: Sequence[str] = (), end_card: Optional[str] = None) -> str:
     spec, content = author.spec, author.content
     fmt = "pal" if spec.standard == TVStandard.PAL else "ntsc"
     wide = spec.aspect == AspectRatio.RATIO_16_9
@@ -61,13 +61,18 @@ def dvdauthor_xml(author: MenuAuthor, menus: List[MenuFile], titles: List[str], 
                 cell = f"          <cell start={quoteattr(_ts(st))}{end} chapter=\"1\""
                 lines.append(f"{cell}>{cmd}</cell>" if cmd else f"{cell}/>")
             lines.append("        </vob>")
+        if end_card:  # Next on the last episode's last scene lands here, then the post runs
+            lines.append(f"        <vob file={quoteattr(end_card)} chapters=\"0\"/>")
         lines.append(f"        <post>{author.title_post(n, n)}</post>")
         lines.append("      </pgc>")
         titles = []
     for i, (mpg, t) in enumerate(zip(titles, content.titles), start=1):
-        chaps = chapters_attr([c.start for c in t.chapters], t.duration or 1.0)
+        starts = [c.start for c in t.chapters][: author.MAX_CHAPTERS]
+        chaps = chapters_attr(starts, t.duration or 1.0)
         lines.append("      <pgc>")
         lines.append(f"        <vob file={quoteattr(mpg)} chapters={quoteattr(chaps)}/>")
+        if end_card:  # Next on the last scene lands here, then the post runs (menu or next movie)
+            lines.append(f"        <vob file={quoteattr(end_card)} chapters=\"0\"/>")
         lines.append(f"        <post>{author.title_post(i, n)}</post>")
         lines.append("      </pgc>")
     for j, mpg in enumerate(extra, start=n + 1):  # intermission cards between double-feature movies
@@ -80,12 +85,12 @@ def dvdauthor_xml(author: MenuAuthor, menus: List[MenuFile], titles: List[str], 
 
 
 def build_video_ts(author: MenuAuthor, menus: List[MenuFile], titles: List[str], out_dir: str | Path,
-                   extra: Sequence[str] = ()) -> Path:
+                   extra: Sequence[str] = (), end_card: Optional[str] = None) -> Path:
     out = Path(out_dir)
     if out.exists():
         shutil.rmtree(out)
     xml = author.dir / "dvdauthor.xml"
-    xml.write_text(dvdauthor_xml(author, menus, titles, str(out), extra))
+    xml.write_text(dvdauthor_xml(author, menus, titles, str(out), extra, end_card))
     r = subprocess.run(["dvdauthor", "-x", str(xml)], capture_output=True, text=True,
                        env={"VIDEO_FORMAT": "PAL" if author.spec.standard == TVStandard.PAL else "NTSC",
                             "PATH": "/usr/bin:/bin:/usr/local/bin"})
