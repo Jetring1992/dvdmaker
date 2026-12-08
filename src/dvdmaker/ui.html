@@ -69,6 +69,7 @@
     font:12px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space:pre-wrap; word-break:break-word; color:#C9CED6; }
   .logbox.small { max-height:280px; margin-top:8px; } .logbox .lerr { color:#FF8A7A; } .logbox .lwarn { color:#F5C26B; }
   .tag { display:inline-block; font-size:11px; font-weight:700; letter-spacing:.04em; text-transform:uppercase; color:#1A1205; background:var(--accent); border-radius:6px; padding:2px 6px; margin-right:4px; }
+  [hidden] { display:none !important; }  /* some boxes set display, which would beat the hidden attribute */
   #toasts { position:fixed; top:76px; right:16px; left:16px; z-index:200; display:flex; flex-direction:column; align-items:flex-end; gap:10px; pointer-events:none; }
   .toast { pointer-events:auto; max-width:420px; width:100%; background:var(--card); border:1px solid var(--line); border-left:5px solid #3ecf6e;
     border-radius:12px; padding:14px 16px; box-shadow:0 10px 30px rgba(0,0,0,.45); display:flex; gap:12px; align-items:flex-start; animation:toastIn .25s ease-out; }
@@ -150,7 +151,7 @@
     <div class="card" style="margin-top:18px">
       <div class="opts">
         <div><h3>DISC TYPE</h3><div class="pills" data-opt="disc_type" data-opts="dvd5:DVD-5 · 4.7 GB|dvd9:DVD-9 · 8.5 GB"></div></div>
-        <div><h3>TV SEASONS</h3><div class="pills" data-opt="priority" data-opts="best:Best picture|balanced:Balanced|fewer:Fewer discs"></div></div>
+        <div id="prioWrap"><h3>TV SEASONS</h3><div class="pills" data-opt="priority" data-opts="best:Best picture|balanced:Balanced|fewer:Fewer discs"></div></div>
         <div><h3>SUBTITLES</h3><div class="pills" data-opt="subtitles" data-opts="true:Include|false:None"></div></div>
       </div>
       <h3 style="margin-top:18px">MENU</h3>
@@ -373,7 +374,8 @@ async function api(path, body, method) {
   if (!r.ok) throw new Error(data.detail ? (typeof data.detail === 'string' ? data.detail : JSON.stringify(data.detail)) : r.statusText);
   return data;
 }
-const img = (u) => u ? `/api/img?u=${encodeURIComponent(u)}` : '';
+// encodeURIComponent leaves ' ( ) alone, and those end a CSS url('...'); escape them too
+const img = (u, w = 0) => u ? `/api/img?u=${encodeURIComponent(u).replace(/['()]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase())}${w ? '&w=' + w : ''}` : '';
 const clone = (o) => JSON.parse(JSON.stringify(o));
 let S = {}, templates = [], servers = [], serverId = null, libs = [], libId = null, items = [], current = null, previewJob = null, searchTimer;
 const opt = { disc_type: 'dvd5', priority: 'balanced', subtitles: 'true', template: 'classic' };
@@ -448,7 +450,7 @@ async function loadItems() {
   $('items').innerHTML = '<p class="muted">Loading…</p>';
   const q = $('search').value.trim();
   items = await api(`/api/servers/${serverId}/libraries/${libId}/items${q ? '?search=' + encodeURIComponent(q) : ''}`).catch(() => []);
-  $('items').innerHTML = items.map((it, i) => `<button class="poster" onclick="openItem(${i})"><div class="img" style="background-image:url('${img(it.images.poster || it.images.thumb)}')"></div><span class="t">${esc(it.name)}</span><span class="m">${it.year || ''} ${it.kind === 'series' ? '· TV' : it.duration ? '· ' + Math.round(it.duration / 60) + ' min' : ''}</span></button>`).join('') || '<p class="muted">Nothing here.</p>';
+  $('items').innerHTML = items.map((it, i) => `<button class="poster" onclick="openItem(${i})"><div class="img" style="background-image:url('${img(it.images.poster || it.images.thumb, 300)}')"></div><span class="t">${esc(it.name)}</span><span class="m">${it.year || ''} ${it.kind === 'series' ? '· TV' : it.duration ? '· ' + Math.round(it.duration / 60) + ' min' : ''}</span></button>`).join('') || '<p class="muted">Nothing here.</p>';
 }
 const libKind = () => (libs.find((l) => l.id === libId) || {}).kind;
 async function openItem(i) {
@@ -456,14 +458,15 @@ async function openItem(i) {
   setTimeout(() => { $('dfCard').hidden = !current || current.kind === 'series'; $('dfMsg').textContent = ''; }, 0);
   $('dTitle').textContent = current.name; $('dOverview').textContent = current.overview || '';
   $('dMeta').textContent = [current.year, current.kind === 'series' ? 'TV show' : current.duration ? Math.round(current.duration / 60) + ' min' : ''].filter(Boolean).join(' · ');
-  $('dArt').style.backgroundImage = `url('${img(current.images.poster || current.images.thumb)}')`;
+  $('dArt').style.backgroundImage = `url('${img(current.images.poster || current.images.thumb, 500)}')`;
   $('label').value = current.name.toUpperCase().replace(/[^A-Z0-9 ]/g, '').slice(0, 32);
   $('previewOut').innerHTML = ''; $('makeMsg').textContent = '';
   opt.template = current.kind === 'series' ? S.template_tv : libKind() === 'homevideos' ? S.template_home : S.template_movie;
   if (!templates.some((t) => t.id === opt.template)) opt.template = 'classic';
   opt.disc_type = S.disc_type || 'dvd5'; opt.priority = S.priority || 'balanced';
   renderPills();
-  $('seasonWrap').hidden = current.kind !== 'series';
+  $('seasonWrap').style.display = current.kind === 'series' ? '' : 'none';  // (a label's display beats [hidden])
+  $('prioWrap').style.display = current.kind === 'series' ? '' : 'none';
   if (current.kind === 'series') { $('season').innerHTML = await seasonOptions(current.id); $('season').onchange = loadEpisodes; }
   loadEpisodes();
   location.hash = '#disc'; route();
@@ -833,7 +836,7 @@ async function designSearch() {
   const found = await api(`/api/servers/${serverId}/search?q=${encodeURIComponent(q)}`).catch(() => []);
   window._dFound = found;
   $('dResults').innerHTML = found.slice(0, 10).map((it, i) => `<button type="button" onclick="pickDesign(${i})" style="width:100%; height:auto; border:0; border-radius:0; display:flex; gap:10px; align-items:center; padding:8px 10px; text-align:left">
-    <span style="width:32px; height:48px; flex:none; border-radius:4px; background:#232833 center/cover url('${img(it.images.poster || it.images.thumb)}')"></span>
+    <span style="width:32px; height:48px; flex:none; border-radius:4px; background:#232833 center/cover url('${img(it.images.poster || it.images.thumb, 100)}')"></span>
     <span><b>${esc(it.name)}</b><br><span class="muted">${it.year || ''} ${it.kind === 'series' ? '· TV show' : '· Movie'}</span></span></button>`).join('') || '<p class="muted" style="padding:10px; margin:0">Nothing found.</p>';
   $('dResults').style.display = 'block';
 }

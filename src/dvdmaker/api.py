@@ -719,19 +719,54 @@ def remove_server(server_id: str):
     return {"ok": True}
 
 
+_img_client = None
+_img_slots = None
+
+
+def _plex_resized(srv: config.ServerConfig, u: str, w: int) -> str:
+    """Ask Plex for a resized copy: original posters can be several MB each, and a library page
+    asks for hundreds at once, which is when some used to time out and stay blank."""
+    from urllib.parse import parse_qsl, urlencode, urlsplit
+
+    parts = urlsplit(u)
+    q = [(k, v) for k, v in parse_qsl(parts.query) if k != "X-Plex-Token"]
+    path = parts.path + ("?" + urlencode(q) if q else "")
+    return (f"{srv.url.rstrip('/')}/photo/:/transcode?" +
+            urlencode({"width": w, "height": round(w * 1.5), "minSize": 1, "upscale": 1, "url": path,
+                       "X-Plex-Token": srv.token}))
+
+
 @app.get("/api/img")
-async def image(u: str):
-    """Fetch artwork from a connected server, so the browser never needs its token."""
-    if not any(u.startswith(x.url) for x in config.load().servers):
-        raise HTTPException(400, "not a connected server")
+async def image(u: str, w: int = 0):
+    """Fetch artwork from a connected server, so the browser never needs its token.
+    w: width wanted (Plex resizes it); a failed fetch is tried again, then logged."""
+    import asyncio
+
     import httpx
 
-    async with httpx.AsyncClient(timeout=30) as c:
-        r = await c.get(u)
-    if r.status_code != 200:
-        raise HTTPException(r.status_code, "image not available")
-    return Response(r.content, media_type=r.headers.get("content-type", "image/jpeg"),
-                    headers={"Cache-Control": "max-age=86400"})
+    global _img_client, _img_slots
+    srv = next((x for x in config.load().servers if u.startswith(x.url)), None)
+    if not srv:
+        raise HTTPException(400, "not a connected server")
+    if _img_client is None:
+        _img_client = httpx.AsyncClient(timeout=httpx.Timeout(45, connect=10), follow_redirects=True)
+        _img_slots = asyncio.Semaphore(8)  # don't flood the server with hundreds of requests at once
+    urls = ([_plex_resized(srv, u, w)] if srv.kind == "plex" and w and "/library/" in u else []) + [u]
+    last = ""
+    async with _img_slots:
+        for attempt, url in enumerate(urls + [u]):
+            try:
+                r = await _img_client.get(url)
+                if r.status_code == 200 and r.content:
+                    return Response(r.content, media_type=r.headers.get("content-type", "image/jpeg"),
+                                    headers={"Cache-Control": "max-age=86400"})
+                last = f"error {r.status_code}"
+            except httpx.HTTPError as e:
+                last = type(e).__name__
+            await asyncio.sleep(0.5 * (attempt + 1))
+    path = u.split("?")[0].replace(srv.url, "")
+    log.warning("Couldn't get artwork %s from %s (%s)", path, srv.name, last)
+    raise HTTPException(502, "image not available")
 
 
 BG_DIR = config.CONFIG_DIR / "backgrounds"

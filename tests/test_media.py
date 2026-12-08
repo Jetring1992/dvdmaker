@@ -116,3 +116,15 @@ def test_keyframes_found_in_a_real_file(tmp_path):
                     "-c:v", "mpeg4", "-g", "48", str(f)], check=True)  # a keyframe every 2 s
     keys = content._keyframes_near(str(f), [30.0, 61.0], 5)
     assert 30.0 in keys and 60.0 in keys and 62.0 in keys and all(24 <= k <= 67 for k in keys)
+
+
+def test_plex_posters_are_fetched_resized():
+    from urllib.parse import parse_qs, urlsplit
+
+    from dvdmaker import api, config
+
+    srv = config.ServerConfig(id="p", kind="plex", name="Plex", url="http://plex:32400", token="T")
+    u = api._plex_resized(srv, "http://plex:32400/library/metadata/9/thumb/170?X-Plex-Token=T", 300)
+    q = parse_qs(urlsplit(u).query)
+    assert u.startswith("http://plex:32400/photo/:/transcode?")
+    assert q["url"] == ["/library/metadata/9/thumb/170"] and q["width"] == ["300"] and q["X-Plex-Token"] == ["T"]
