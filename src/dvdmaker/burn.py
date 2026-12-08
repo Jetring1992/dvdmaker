@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import os
 import re
 import subprocess
@@ -90,7 +89,11 @@ _PROGRESS = re.compile(r"\(\s*([\d.]+)%\)\s*@([\d.]+)x")
 
 def burn(device: str, iso: str, speed: int = 4, layer_break: Optional[int] = None,
          progress: Optional[Callable[[float, str], None]] = None) -> None:
-    proc = subprocess.Popen(burn_command(device, iso, speed, layer_break), stdout=subprocess.PIPE,
+    from dvdmaker.logs import log
+
+    cmd = burn_command(device, iso, speed, layer_break)
+    log.info("Burning: %s", " ".join(cmd))
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE,
                             stderr=subprocess.STDOUT, text=True, bufsize=1)
     tail: List[str] = []
     assert proc.stdout is not None
@@ -99,8 +102,12 @@ def burn(device: str, iso: str, speed: int = 4, layer_break: Optional[int] = Non
         m = _PROGRESS.search(line)
         if m and progress:
             progress(float(m.group(1)) / 100, f"{m.group(2)}x")
+        elif line.strip():
+            log.info("growisofs: %s", line.rstrip())
     if proc.wait() != 0:
+        log.error("Burn failed (growisofs exit %s)", proc.returncode)
         raise RuntimeError("burn failed:\n" + "".join(tail))
+    log.info("Burn finished")
 
 
 def _sha256_file(path: str, limit: Optional[int] = None, progress=None) -> str:
@@ -119,12 +126,83 @@ def _sha256_file(path: str, limit: Optional[int] = None, progress=None) -> str:
     return h.hexdigest()
 
 
-def verify(device: str, iso: str, progress: Optional[Callable[[float], None]] = None) -> bool:
-    """Read the burned disc back and compare it with the image, byte for byte (via SHA-256)."""
+class Check(BaseModel):
+    ok: bool
+    read: int = 0        # bytes read back from the disc
+    size: int = 0        # bytes in the image
+    differ_at: Optional[int] = None  # first byte that doesn't match, if any
+    how: str = ""        # "drive" (block device) or "direct" (SCSI generic)
+
+    @property
+    def complete(self) -> bool:
+        return self.read >= self.size
+
+
+def _compare(stream, iso: str, size: int, progress=None) -> Check:
+    """Compare what the drive returns with the image, chunk by chunk."""
+    done = 0
+    with open(iso, "rb") as img:
+        while done < size:
+            want = img.read(min(4 << 20, size - done))
+            got = b""
+            while len(got) < len(want):
+                part = stream.read(len(want) - len(got))
+                if not part:
+                    break
+                got += part
+            if got != want[:len(got)]:
+                i = next(k for k in range(len(got)) if got[k] != want[k])
+                return Check(ok=False, read=done + len(got), size=size, differ_at=done + i)
+            done += len(got)
+            if progress:
+                progress(done / size)
+            if len(got) < len(want):  # the drive stopped returning data
+                return Check(ok=False, read=done, size=size)
+    return Check(ok=True, read=done, size=size)
+
+
+def _flush(device: str) -> None:
+    """Drop anything the kernel cached from before the burn (the blank disc's size, old blocks)."""
+    try:
+        _run(["blockdev", "--flushbufs", device], 30)
+        _run(["blockdev", "--rereadpt", device], 30)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+def verify(device: str, iso: str, progress: Optional[Callable[[float], None]] = None,
+           generic: Optional[str] = None) -> Check:
+    """Read the burned disc back and compare it with the image, byte for byte.
+
+    Reads through the normal drive first. Linux can keep the blank disc's size after a burn
+    (no tray reload), which cuts the read short; then it reads straight from the drive
+    through its SCSI generic device (/dev/sg*), which doesn't depend on that."""
+    from dvdmaker.logs import log
+
     size = os.path.getsize(iso)
-    expected = _sha256_file(iso)
-    got = _sha256_file(device, limit=size, progress=progress)
-    return got == expected
+    log.info("Checking the disc: reading %s bytes back from %s", size, device)
+    _flush(device)
+    with open(device, "rb", buffering=0) as f:
+        first = _compare(f, iso, size, progress)
+    first.how = "drive"
+    log.info("Read back through %s: %s bytes, %s", device, first.read,
+             "matches" if first.ok else f"differs at byte {first.differ_at}" if first.differ_at is not None
+             else "stopped early")
+    if first.ok or first.differ_at is not None or not generic or not os.path.exists(generic):
+        return first
+    log.info("Reading again straight from the drive through %s", generic)
+    proc = subprocess.Popen(["sg_dd", f"if={generic}", "bs=2048", f"count={size // 2048}", "of=-"],
+                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    try:
+        second = _compare(proc.stdout, iso, size, progress)
+    finally:
+        proc.kill()
+        proc.wait()
+    second.how = "direct"
+    log.info("Read back through %s: %s bytes, %s", generic, second.read,
+             "matches" if second.ok else f"differs at byte {second.differ_at}" if second.differ_at is not None
+             else "stopped early")
+    return second if second.read >= first.read else first
 
 
 def disc_readable(device: str) -> bool:
@@ -140,6 +218,9 @@ def wait_for_disc(device: str, seconds: int = 300, waiting: Optional[Callable[[]
     tray, then wait until the disc can be read again."""
     import time
 
+    from dvdmaker.logs import log
+
+    log.info("Waiting for the disc to be readable again")
     try:
         _run(["eject", "-t", device], 30)  # close the tray (no effect on slot or slim drives)
     except (OSError, subprocess.SubprocessError):
@@ -157,6 +238,9 @@ def wait_for_disc(device: str, seconds: int = 300, waiting: Optional[Callable[[]
 
 
 def eject(device: str) -> None:
+    from dvdmaker.logs import log
+
+    log.info("Ejecting %s", device)
     try:
         _run(["eject", device], 30)
     except (OSError, subprocess.SubprocessError):

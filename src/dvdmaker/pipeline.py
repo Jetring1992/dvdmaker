@@ -82,6 +82,17 @@ def build_disc(content: DiscContent, spec: MenuSpec, workdir: str | Path, iso_pa
     where = {Encoder.QSV: "Intel GPU (whole encode)", Encoder.NVIDIA: "NVIDIA GPU decode + CPU encode",
              Encoder.NVIDIA_QSV: "NVIDIA decode + Intel encode", Encoder.CPU: "CPU"}[enc]
 
+    from dvdmaker.logs import log
+    log.info("Disc: %s title(s), %.0f min in all, %s, video %s kb/s, encoding on %s", len(content.titles), total / 60,
+             disc_type.value, kbps, where)
+    log.info("Audio kept: %s · Subtitles kept: %s", ", ".join(t.label for t in content.audio_tracks) or "none",
+             ", ".join(t.label for t in content.subtitle_tracks) or "none")
+    for i, (t, info) in enumerate(zip(content.titles, infos), start=1):
+        log.info("Title %s: %s · %.0f min · %s fps%s · audio %s · subtitles %s", i, t.source, t.duration / 60,
+                 f"{info.fps:.3f}" if info.fps else "?", " · HDR" if info.hdr else "",
+                 ", ".join(f"{a.lang or 'und'} {a.channels}ch" for a in info.audio) or "none",
+                 ", ".join(f"{x.lang or 'und'} ({x.kind})" for x in info.subtitles) or "none")
+
     mpgs: List[str] = []
     for i, (t, info) in enumerate(zip(content.titles, infos), start=1):
         tdir = work / f"title{i:02d}"

@@ -46,3 +46,41 @@ def test_background_upload_and_link(tmp_path, monkeypatch):
     assert c.get(r.json()["view"]).status_code == 200
     assert c.post("/api/backgrounds/upload", content=b"not a picture").status_code == 400
     assert c.post("/api/backgrounds/link", json={"url": "file:///etc/passwd"}).status_code == 400
+
+
+def _iso(tmp_path, n=3 * 1024 * 1024):
+    data = bytes((i * 7) % 251 for i in range(n))
+    (tmp_path / "a.iso").write_bytes(data)
+    return str(tmp_path / "a.iso"), data
+
+
+def test_check_matches(tmp_path):
+    iso, data = _iso(tmp_path)
+    (tmp_path / "sr0").write_bytes(data + b"\0" * 4096)  # discs are padded past the image
+    c = burn.verify(str(tmp_path / "sr0"), iso)
+    assert c.ok and c.complete
+
+
+def test_check_finds_a_bad_spot(tmp_path):
+    iso, data = _iso(tmp_path)
+    bad = bytearray(data)
+    bad[2_000_000] ^= 0xFF
+    (tmp_path / "sr0").write_bytes(bytes(bad))
+    c = burn.verify(str(tmp_path / "sr0"), iso)
+    assert not c.ok and c.differ_at == 2_000_000
+
+
+def test_short_read_falls_back_to_reading_the_drive_directly(tmp_path, monkeypatch):
+    """Linux remembered the blank disc's size, so the normal read stops early; sg_dd reads it all."""
+    iso, data = _iso(tmp_path)
+    (tmp_path / "sr0").write_bytes(data[:1_000_000])
+    (tmp_path / "sg5").write_bytes(data)
+    bin_ = tmp_path / "bin"
+    bin_.mkdir()
+    (bin_ / "sg_dd").write_text('#!/bin/sh\nf=${1#if=}; cat "$f"\n')
+    (bin_ / "sg_dd").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_}:{__import__('os').environ['PATH']}")
+    c = burn.verify(str(tmp_path / "sr0"), iso, generic=str(tmp_path / "sg5"))
+    assert c.ok and c.how == "direct"
+    c = burn.verify(str(tmp_path / "sr0"), iso)  # no generic device: reports how far it got
+    assert not c.ok and c.read == 1_000_000 and c.differ_at is None

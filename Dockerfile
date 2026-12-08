@@ -30,7 +30,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
       > /etc/apt/sources.list.d/jellyfin.list \
  && apt-get update && apt-get install -y --no-install-recommends \
       jellyfin-ffmpeg7 \
-      dvdauthor genisoimage dvd+rw-tools eject lsscsi \
+      dvdauthor genisoimage dvd+rw-tools eject lsscsi sg3-utils util-linux \
       vainfo \
       python3 python3-venv \
       fonts-dejavu-core \

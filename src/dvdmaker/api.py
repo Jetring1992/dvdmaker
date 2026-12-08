@@ -16,7 +16,8 @@ from fastapi.responses import FileResponse, HTMLResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from dvdmaker import burn, config, notify
+from dvdmaker import burn, config, logs, notify
+from dvdmaker.logs import log
 from dvdmaker.encode.hardware import detect
 from dvdmaker.media.jellyfin import JellyfinServer
 from dvdmaker.media.plex import PlexServer
@@ -28,6 +29,26 @@ from dvdmaker.models import DiscContent, DiscType
 from dvdmaker.plan import DiscPlan, Priority, plan
 
 app = FastAPI(title="DVD Maker", version="0.1.0")
+logs.setup(config.CONFIG_DIR / "logs")
+
+
+@app.middleware("http")
+async def _log_failures(request, call_next):
+    """Log requests that went wrong, with the reason, so the Logs page explains error messages."""
+    try:
+        response = await call_next(request)
+    except Exception:
+        log.exception("%s %s crashed", request.method, request.url.path)
+        raise
+    if response.status_code >= 500 or (response.status_code >= 400 and request.method != "GET"):
+        body = b""
+        async for chunk in response.body_iterator:
+            body += chunk
+        log.warning("%s %s → %s %s", request.method, request.url.path, response.status_code,
+                    body.decode("utf-8", "replace")[:500])
+        return Response(body, status_code=response.status_code, headers=dict(response.headers),
+                        media_type=response.media_type)
+    return response
 try:
     config.OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 except OSError:
@@ -272,6 +293,7 @@ class Job(BaseModel):
     item_id: Optional[str] = None
     auto: bool = False
     task: bool = False  # background work (menu previews, artwork), listed under Settings → Tasks
+    _last_stage: Optional[str] = None  # private: for logging stage changes once
 
 
 _jobs: Dict[str, Job] = {}
@@ -300,8 +322,30 @@ def _track(job: "Job", phase: str, done: float) -> None:
 
 
 def _set_progress(job: "Job", stage: str, frac: float) -> None:
+    if stage != job._last_stage:
+        log.info(stage)
+    job._last_stage = stage
     job.stage, job.progress = stage, frac
     _track(job, *_overall(stage, frac))
+
+
+def _logged(job: "Job", fn, *args) -> None:
+    """Run a job's work with everything it logs tagged to the job."""
+    logs.for_job(job.id, job.title)
+    log.info("Started")
+    try:
+        fn(*args)
+    except Exception:
+        log.exception("Stopped by an unexpected error")
+        raise
+    finally:
+        if job.state == "failed":
+            log.error("Failed: %s", job.error)
+        elif job.state == "cancelled":
+            log.info("Cancelled")
+        elif job.state == "done":
+            log.info("Finished%s", f": {job.note}" if job.note else "")
+        logs.for_job(None)
 _lock = threading.Lock()
 
 
@@ -327,7 +371,7 @@ def create_job(req: JobRequest):
               created=time.time())
     with _lock:
         _jobs[job.id] = job
-    threading.Thread(target=_run_job, args=(job, req), daemon=True).start()
+    threading.Thread(target=_logged, args=(job, _run_job, job, req), daemon=True).start()
     return job
 
 
@@ -349,7 +393,7 @@ def burn_job(job_id: str):
         raise HTTPException(409, "put a blank disc in the drive first")
 
     def run():
-        ejected = False
+        ejected, unchecked = False, None
         try:
             job.state, job.stage = "burning", "Burning"
             if s.booktype_dvdrom and "+R" in burn.media(device).kind:
@@ -367,19 +411,28 @@ def burn_job(job_id: str):
                     ejected = True  # tray is already open
                     return
                 job.stage = "Reading the disc back and comparing it with the image"
+                generic = next((d.generic for d in burn.drives() if d.device == device), None)
                 try:
-                    ok = burn.verify(device, job.iso, progress=lambda f: (setattr(job, "progress", f), _track(job, "verify", f)))
+                    chk = burn.verify(device, job.iso, generic=generic,
+                                      progress=lambda f: (setattr(job, "progress", f), _track(job, "verify", f)))
                 except OSError as e:
                     raise RuntimeError(f"couldn't read the disc back to check it ({e.strerror})") from e
-                if not ok:
-                    raise RuntimeError("the disc didn't read back correctly; try a new blank")
+                gb = lambda b: f"{b / 1e9:.2f} GB"
+                if chk.differ_at is not None:
+                    raise RuntimeError(f"the disc doesn't match the image: it differs {gb(chk.differ_at)} in "
+                                       f"(of {gb(chk.size)}). Try a new blank, or a slower burn speed in Settings.")
+                if not chk.ok:
+                    unchecked = (f"Burned, but only {gb(chk.read)} of {gb(chk.size)} could be read back, so the "
+                                 "check couldn't finish. Everything that was read matched. Try the disc in a player.")
             if s.eject:
                 burn.eject(device)
                 ejected = True
             job.state = "done"
-            job.note = "Burned and checked. The disc is good." + (" Ejected." if ejected else "") if s.verify \
-                else "Burned." + (" Ejected." if ejected else "")
-            notify.send("done", "Disc burned", f"{job.title} is burned and verified.")
+            out = " Ejected." if ejected else ""
+            job.note = (unchecked + out) if unchecked else \
+                ("Burned and checked. The disc is good." if s.verify else "Burned.") + out
+            notify.send("done", "Disc burned", f"{job.title} is burned" + (" (not fully checked)." if unchecked
+                                                                            else " and checked." if s.verify else "."))
             if s.tag_after_burn and job.server_id and job.item_id:
                 import asyncio
                 srv = next((x for x in s.servers if x.id == job.server_id), None)
@@ -395,7 +448,7 @@ def burn_job(job_id: str):
             if s.eject and not ejected:  # a failed disc comes out too, ready for a fresh blank
                 burn.eject(device)
 
-    threading.Thread(target=run, daemon=True).start()
+    threading.Thread(target=_logged, args=(job, run), daemon=True).start()
     return job
 
 
@@ -541,7 +594,7 @@ def make(req: MakeRequest):
               (" · menu preview" if req.preview else ""))
     with _lock:
         _jobs[job.id] = job
-    threading.Thread(target=_run_make, args=(job, req), daemon=True).start()
+    threading.Thread(target=_logged, args=(job, _run_make, job, req), daemon=True).start()
     return job
 
 
@@ -670,6 +723,24 @@ async def background_upload(request: Request):
     if len(data) > 40 << 20:
         raise HTTPException(400, "That picture is too big (over 40 MB).")
     return _save_background(data)
+
+
+@app.get("/api/logs")
+def get_logs(lines: int = 500):
+    return {"lines": logs.recent(max(50, min(lines, 5000)))}
+
+
+@app.get("/api/logs/download")
+def download_logs():
+    f = logs.file()
+    if not f or not f.exists():
+        raise HTTPException(404, "no log file yet")
+    return FileResponse(f, media_type="text/plain", filename="dvdmaker.log")
+
+
+@app.get("/api/jobs/{job_id}/log")
+def job_log(job_id: str):
+    return {"lines": logs.job_lines(job_id)}
 
 
 @app.get("/api/backgrounds/{name}")
@@ -866,6 +937,18 @@ def _watch_loop():
 
 @app.on_event("startup")
 def _start_background():
+    import platform
+
+    log.info("DVD Maker started (Python %s)", platform.python_version())
+    try:
+        hw = detect()
+        log.info("Video encoding available: %s (best: %s)%s", ", ".join(e.value for e in hw.encoders), hw.best.value,
+                 f" · NVIDIA: {hw.nvidia_name}" if hw.nvidia_name else "")
+        drives = burn.drives()
+        log.info("DVD drives: %s", ", ".join(f"{d.device} ({d.generic or 'no sg'}) {d.vendor} {d.model}".strip()
+                                             for d in drives) or "none found")
+    except Exception as e:
+        log.warning("Couldn't check hardware at startup: %s", e)
     threading.Thread(target=_watch_loop, daemon=True).start()
 
 
@@ -971,7 +1054,9 @@ def _build_worker():
     while True:
         job, req, n = _build_q.get()
         try:
-            _run_build(job, req, n)
+            _logged(job, _run_build, job, req, n)
+        except Exception:
+            pass
         finally:
             _build_q.task_done()
 
@@ -1072,6 +1157,7 @@ def remove_job(job_id: str):
         raise HTTPException(409, "a burn can't be stopped safely once it has started")
     if job.state in ("done", "failed", "cancelled"):
         _jobs.pop(job_id, None)
+        logs.forget(job_id)
         return {"removed": True}
     was_running = job.state in ("menus", "encoding", "authoring")
     job.state, job.stage = "cancelled", "Cancelled"
@@ -1084,7 +1170,7 @@ def remove_job(job_id: str):
 @app.post("/api/jobs/clear")
 def clear_jobs():
     for jid in [j.id for j in _jobs.values() if j.state in ("done", "failed", "cancelled")]:
-        _jobs.pop(jid, None)
+        _jobs.pop(jid, None); logs.forget(jid)
     return {"ok": True}
 
 
