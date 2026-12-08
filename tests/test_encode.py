@@ -49,3 +49,10 @@ def test_pulldown_flags(tmp_path):
                          capture_output=True, text=True, check=True).stdout.splitlines()
     out = [",".join(line.split(",")[:2]) for line in out]
     assert out[:4] == ["1,1", "0,0", "0,1", "1,0"]
+
+
+def test_both_gpus_route(tmp_path):
+    c = flat(build_title_commands(EncodeJob(source="in.mkv", encoder=Encoder.NVIDIA_QSV, hdr=True,
+                                            intel_device="/dev/dri/renderD128"), "o.mpg", str(tmp_path)))[0]
+    assert "-hwaccel cuda" in c and "tonemap_cuda" in c and "scale_cuda" in c
+    assert "hwdownload,format=nv12" in c and "-c:v mpeg2_qsv" in c and "qsv=qs:/dev/dri/renderD128" in c

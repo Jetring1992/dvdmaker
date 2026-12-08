@@ -36,7 +36,8 @@ class Settings(BaseModel):
     eject: bool = True
     booktype_dvdrom: bool = True
     # encoding
-    encoder: str = "auto"  # auto | qsv | nvidia | cpu
+    hw_accel: bool = True  # off = always encode on the CPU
+    encoder: str = "auto"  # auto | qsv | nvidia_qsv | nvidia | cpu
     max_audio: int = 1
     audio_langs: List[str] = Field(default_factory=lambda: ["eng"])
     subtitle_langs: List[str] = Field(default_factory=lambda: ["eng"])

@@ -23,6 +23,7 @@ class Encoder(str, Enum):
     QSV = "qsv"        # Intel: decode, tone-map, scale AND MPEG-2 encode on the GPU
     NVIDIA = "nvidia"  # NVIDIA: decode, tone-map, scale on the GPU; MPEG-2 encode on the CPU
     CPU = "cpu"        # everything on the CPU
+    NVIDIA_QSV = "nvidia_qsv"  # both GPUs: NVIDIA decodes/tone-maps/scales, Intel encodes MPEG-2
 
 
 @dataclass
@@ -34,7 +35,7 @@ class Hardware:
 
     @property
     def best(self) -> Encoder:
-        for e in (Encoder.QSV, Encoder.NVIDIA):
+        for e in (Encoder.QSV, Encoder.NVIDIA_QSV, Encoder.NVIDIA):
             if e in self.encoders:
                 return e
         return Encoder.CPU
@@ -99,4 +100,12 @@ def detect() -> Hardware:
             else:
                 hw.notes.append(f"{name[0]} is visible but FFmpeg can't use it. Set "
                                 "NVIDIA_DRIVER_CAPABILITIES=all on the container.")
+    # Both GPUs: try the real hand-off (CUDA resize -> system memory -> Intel MPEG-2 encode)
+    if Encoder.QSV in hw.encoders and Encoder.NVIDIA in hw.encoders and _succeeds(
+            ["ffmpeg", "-hide_banner", "-v", "error", "-init_hw_device", "cuda=cu", "-filter_hw_device", "cu",
+             "-f", "lavfi", "-i", "testsrc2=s=1280x720:d=0.2",
+             "-vf", "format=nv12,hwupload,scale_cuda=w=720:h=480,hwdownload,format=nv12",
+             "-c:v", "mpeg2_qsv", "-f", "null", "-"]):
+        hw.encoders.insert(hw.encoders.index(Encoder.NVIDIA), Encoder.NVIDIA_QSV)
+        hw.notes.append("Both GPUs can work together: NVIDIA decodes and resizes, Intel encodes MPEG-2.")
     return hw

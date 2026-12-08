@@ -80,7 +80,7 @@ def build_disc(content: DiscContent, spec: MenuSpec, workdir: str | Path, iso_pa
                                for s in sub_tracks]
 
     where = {Encoder.QSV: "Intel GPU (whole encode)", Encoder.NVIDIA: "NVIDIA GPU decode + CPU encode",
-             Encoder.CPU: "CPU"}[enc]
+             Encoder.NVIDIA_QSV: "NVIDIA decode + Intel encode", Encoder.CPU: "CPU"}[enc]
 
     mpgs: List[str] = []
     for i, (t, info) in enumerate(zip(content.titles, infos), start=1):

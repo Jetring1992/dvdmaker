@@ -67,8 +67,14 @@ def health():
 @app.get("/api/hardware")
 def hardware():
     hw = detect()
+    from dvdmaker.encode.hardware import Encoder
+    gpus = []
+    if hw.intel_device:
+        gpus.append({"name": "Intel GPU", "device": hw.intel_device, "does": "Decode, resize, HDR and the MPEG-2 encode"})
+    if hw.nvidia_name:
+        gpus.append({"name": hw.nvidia_name, "device": "NVIDIA", "does": "Decode, resize and HDR (NVIDIA can't encode MPEG-2)"})
     return {"encoders": [e.value for e in hw.encoders], "best": hw.best.value, "intel_device": hw.intel_device,
-            "nvidia": hw.nvidia_name, "notes": hw.notes}
+            "nvidia": hw.nvidia_name, "notes": hw.notes, "gpus": gpus}
 
 
 @app.get("/api/drives")
@@ -96,6 +102,17 @@ def put_settings(s: config.Settings):
 
 
 # ---------------------------------------------------------------- media servers
+
+
+def _encoder_choice(s: config.Settings):
+    from dvdmaker.encode.hardware import Encoder, detect
+
+    if not s.hw_accel:
+        return Encoder.CPU
+    if s.encoder in ("auto", "", None):
+        return None
+    e = Encoder(s.encoder)
+    return e if e in detect().encoders else None  # chosen GPU missing: fall back to the best available
 
 
 def _client(s: config.ServerConfig):
@@ -435,7 +452,7 @@ def _run_make(job: Job, req: MakeRequest):
                 label = f"{label} {c.disc_index}"
             from dvdmaker.encode.hardware import Encoder
             build_disc(c, spec, config.WORK_DIR / name, iso, req.disc_type, progress=progress, label=label,
-                       encoder=None if s.encoder == "auto" else Encoder(s.encoder),
+                       encoder=_encoder_choice(s),
                        max_audio_tracks=s.max_audio, audio_langs=s.audio_langs,
                        max_subtitles=s.max_subtitles if req.subtitles else 0, subtitle_langs=s.subtitle_langs)
             job.discs.append({"name": f"Disc {c.disc_index} of {c.disc_count}", "iso": str(iso), "titles": len(c.titles)})
@@ -857,7 +874,7 @@ def _run_build(job: Job, req: BuildRequest, n: int):
             a_langs = req.audio_langs if req.audio_langs else s.audio_langs
             s_langs = req.subtitle_langs if req.subtitle_langs is not None else s.subtitle_langs
             build_disc(c, spec, config.WORK_DIR / name, iso, req.disc_type, progress=progress, label=disc.label or None,
-                       encoder=None if s.encoder == "auto" else Encoder(s.encoder),
+                       encoder=_encoder_choice(s),
                        max_audio_tracks=len(req.audio_langs) if req.audio_langs else s.max_audio, audio_langs=a_langs,
                        max_subtitles=(len(s_langs) if req.subtitle_langs is not None else s.max_subtitles) if req.subtitles else 0,
                        subtitle_langs=s_langs)

@@ -247,7 +247,9 @@
 
       <div class="card">
         <h2>Encoding</h2>
-        <div><h3>ENCODER</h3><div class="pills" data-setpill="encoder" id="encPills"></div></div>
+        <label class="check"><input type="checkbox" data-set="hw_accel">Use hardware acceleration (GPU)</label>
+        <div id="gpuList"></div>
+        <div><h3>GPU ROUTE</h3><div class="pills" data-setpill="encoder" id="encPills"></div></div>
         <div id="hwNotes" class="muted"></div>
         <div class="row">
           <label style="flex:1 1 140px">AUDIO TRACKS<select data-set="max_audio" data-num><option>1</option><option>2</option><option>3</option><option>4</option></select></label>
@@ -759,8 +761,9 @@ async function loadSettingsView() {
   const drives = await api('/api/drives').catch(() => []);
   $('driveSel').innerHTML = '<option value="">First drive found</option>' + drives.map((d) => `<option value="${d.device}">${esc((d.vendor + ' ' + d.model).trim() || d.device)} · ${d.device}</option>`).join('');
   const hw = await api('/api/hardware').catch(() => ({ encoders: ['cpu'], notes: [] }));
-  const names = { qsv: 'Intel GPU (whole encode)', nvidia: 'NVIDIA decode + CPU encode', cpu: 'CPU only' };
-  $('encPills').dataset.opts = 'auto:Automatic|' + hw.encoders.map((e) => `${e}:${names[e] || e}`).join('|');
+  const names = { qsv: 'Intel GPU (whole encode)', nvidia_qsv: 'NVIDIA decode + Intel encode (both GPUs)', nvidia: 'NVIDIA decode + CPU encode', cpu: 'CPU only' };
+  $('encPills').dataset.opts = 'auto:Automatic (best available)|' + hw.encoders.filter((e) => e !== 'cpu').map((e) => `${e}:${names[e] || e}`).join('|');
+  $('gpuList').innerHTML = (hw.gpus || []).map((g) => `<div class="line"><span style="display:flex; gap:8px; align-items:center"><span class="dot ok"></span><b>${esc(g.name)}</b></span><span class="muted">${esc(g.does)}</span></div>`).join('') || '<p class="muted" style="margin:0">No usable GPU found; encoding runs on the CPU. For NVIDIA, the container needs --runtime=nvidia and NVIDIA_VISIBLE_DEVICES=all.</p>';
   $('hwNotes').innerHTML = hw.notes.map((n) => `<p style="margin:0 0 6px">${esc(n)}</p>`).join('');
   document.querySelectorAll('[data-set]').forEach((el) => { const v = S[el.dataset.set];
     if (el.type === 'checkbox') el.checked = !!v; else el.value = Array.isArray(v) ? v.join(', ') : (v ?? ''); });

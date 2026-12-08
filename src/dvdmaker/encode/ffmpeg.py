@@ -87,9 +87,11 @@ def video_filter(job: EncodeJob) -> str:
         # CPU step at DVD size, and mpeg2_qsv uploads the frames back for encoding.
         return (f"vpp_qsv=w={fw}:h={fh}:format=nv12{tm}:out_color_matrix={matrix},hwdownload,format=nv12,"
                 f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:black,setsar={sar},format=nv12")
-    if job.encoder == Encoder.NVIDIA:
+    if job.encoder in (Encoder.NVIDIA, Encoder.NVIDIA_QSV):
         tm = "tonemap_cuda=tonemap=hable:format=nv12:desat=0," if job.hdr else ""
-        return f"{tm}scale_cuda=w={fw}:h={fh}:format=nv12,hwdownload,format=nv12,{tail}"
+        end = (f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:black,setsar={sar},format=nv12"
+               if job.encoder == Encoder.NVIDIA_QSV else tail)
+        return f"{tm}scale_cuda=w={fw}:h={fh}:format=nv12,hwdownload,format=nv12,{end}"
     if job.hdr:
         tm = (f"zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable:desat=0,"
               f"zscale=t={matrix}:m={matrix}:p={matrix}:r=limited,")
@@ -105,6 +107,9 @@ def _input_args(job: EncodeJob) -> List[str]:
                  "-hwaccel", "qsv", "-hwaccel_output_format", "qsv"]
     elif job.encoder == Encoder.NVIDIA:
         args += ["-hwaccel", "cuda", "-hwaccel_output_format", "cuda"]
+    elif job.encoder == Encoder.NVIDIA_QSV:
+        args += ["-init_hw_device", f"qsv=qs:{job.intel_device or '/dev/dri/renderD128'}",
+                 "-hwaccel", "cuda", "-hwaccel_output_format", "cuda"]
     if job.start is not None:
         args += ["-ss", f"{job.start:.3f}"]
     if job.duration is not None:
@@ -120,7 +125,7 @@ def _video_codec_args(job: EncodeJob) -> List[str]:
         "-b:v", f"{job.video_kbps}k", "-maxrate", f"{rate}k", "-bufsize", f"{DVD_VBV_KBITS}k",
         "-aspect", dar.replace("/", ":"),
     ]
-    if job.encoder == Encoder.QSV:
+    if job.encoder in (Encoder.QSV, Encoder.NVIDIA_QSV):
         return ["-c:v", "mpeg2_qsv", "-preset", "veryslow", "-g", "15" if job.standard != TVStandard.PAL else "12",
                 "-bf", "2"] + common
     gop = "12" if (job.standard == TVStandard.PAL or job.film) else "15"
