@@ -126,8 +126,12 @@ def _video_codec_args(job: EncodeJob) -> List[str]:
         "-aspect", dar.replace("/", ":"),
     ]
     if job.encoder in (Encoder.QSV, Encoder.NVIDIA_QSV):
+        # Constant bitrate (maxrate = bitrate): Intel's MPEG-2 VBR treats the target as a ceiling and
+        # undershoots badly on simple pictures (a 4 Mbps plan for anime came out at ~2.2 Mbps, so a
+        # DVD-9 plan made a 4.4 GB image). CBR makes the size and the quality what was planned.
         return ["-c:v", "mpeg2_qsv", "-preset", "veryslow", "-g", "15" if job.standard != TVStandard.PAL else "12",
-                "-bf", "2"] + common
+                "-bf", "2", "-b:v", f"{job.video_kbps}k", "-maxrate", f"{job.video_kbps}k",
+                "-bufsize", f"{DVD_VBV_KBITS}k", "-aspect", dar.replace("/", ":")]
     gop = "12" if (job.standard == TVStandard.PAL or job.film) else "15"
     return ["-c:v", "mpeg2video", "-g", gop, "-bf", "2", "-trellis", "1", "-mbd", "rd",
             "-dc", "10", "-intra_vlc", "1", "-non_linear_quant", "1", "-qmax", "28"] + common

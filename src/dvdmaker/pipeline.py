@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 from pathlib import Path
 from typing import Callable, List, Optional
@@ -24,6 +25,29 @@ LANGS = {"eng": "English", "en": "English", "spa": "Español", "es": "Español",
 
 def _lang_label(code: str, fallback: str = "Subtitles") -> str:
     return LANGS.get((code or "").lower(), code.upper() if code and code != "und" else fallback)
+
+
+def _check_size(mpg: str, video_kbps: int, seconds: float, index: int) -> None:  # video_kbps: video + audio
+    """Say in the log when a title came out much smaller or bigger than planned, which means the
+    encoder didn't follow the plan (the picture is softer than promised, or the disc may not fit)."""
+    from dvdmaker.logs import log
+
+    try:
+        got = os.path.getsize(mpg)
+    except OSError:
+        return
+    if not seconds:
+        return
+    planned = video_kbps * 1000 / 8 * seconds  # video + audio; muxing adds a little on top
+    ratio = got / planned
+    msg = "Title %s: %.2f GB, %.0f%% of the planned size"
+    if ratio < 0.75:
+        log.warning(msg + " (the encoder used less than planned, so the picture is softer than expected)",
+                    index, got / 1e9, ratio * 100)
+    elif ratio > 1.25:
+        log.warning(msg + " (bigger than planned; the disc may not fit)", index, got / 1e9, ratio * 100)
+    else:
+        log.info(msg, index, got / 1e9, ratio * 100)
 
 
 def _rank(lang: str, prefs: Optional[List[str]]) -> int:
@@ -109,6 +133,8 @@ def build_disc(content: DiscContent, spec: MenuSpec, workdir: str | Path, iso_pa
         out = str(work / f"title{i:02d}.mpg")
         run_commands(build_title_commands(job, out, str(tdir)), duration=t.duration,
                      progress=lambda f, i=i: report(f"Encoding title {i} of {len(infos)} · {where}", f))
+        audio_kbps = sum(448 if a.channels >= 6 else 192 for a in job.audio)
+        _check_size(out, kbps + audio_kbps, t.duration or info.duration, i)
         if sub_tracks:
             report(f"Adding subtitles to title {i}", 0.0)
             wanted = [next((x for x in info.subtitles if x.lang == s.lang and x.kind == s.kind), None) for s in sub_tracks]
