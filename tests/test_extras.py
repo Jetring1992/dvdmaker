@@ -43,7 +43,9 @@ def test_bad_summary_uses_names():
     assert "% of the disc" in c.bad_summary()  # no map: still the percentage
 
 
-def test_labels_and_cover_are_made_and_removed(tmp_path, art):
+def test_labels_and_cover_are_made_and_removed(tmp_path, art, monkeypatch):
+    from dvdmaker import config
+    monkeypatch.setattr(config, "CONFIG_DIR", tmp_path / "config")
     iso = tmp_path / "Harbor.iso"
     c = DiscContent(title="Harbor Lights", subtitle="Season 2", disc_index=1, disc_count=2,
                     synopsis="A town and its lighthouse.", backdrop=str(art / "backdrop.jpg"),

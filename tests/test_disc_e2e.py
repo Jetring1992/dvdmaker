@@ -72,9 +72,10 @@ def _two_eps(tmp_path, art, secs=6):
 
 
 @pytest.mark.skipif(not (TOOLS and ISO_TOOL), reason="needs ffmpeg, dvdauthor, spumux and genisoimage")
-def test_disc_map_names_the_title(tmp_path, art):
+def test_disc_map_names_the_title(tmp_path, art, monkeypatch):
     """The check can say which episode, and roughly when, a bad sector is in."""
-    from dvdmaker import discmap
+    from dvdmaker import config, discmap
+    monkeypatch.setattr(config, "CONFIG_DIR", tmp_path / "config")
     iso = build_disc(_two_eps(tmp_path, art), MenuSpec(), tmp_path / "work", tmp_path / "map.iso")
     m = discmap.load(iso)
     names = [p["name"] for p in m["parts"]]
