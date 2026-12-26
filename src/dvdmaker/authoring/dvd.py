@@ -53,6 +53,7 @@ def dvdauthor_xml(author: MenuAuthor, menus: List[MenuFile], titles: List[str], 
     n = len(titles)
     if author.one_stream:
         lines.append("      <pgc>")
+        lines.append("        <pre>subtitle = g3;</pre>")  # the remembered subtitle choice, every title
         for i, (mpg, pts) in enumerate(zip(titles, author.episode_points), start=1):
             lines.append(f"        <vob file={quoteattr(mpg)}>")
             for k, st in enumerate(pts):
@@ -70,6 +71,7 @@ def dvdauthor_xml(author: MenuAuthor, menus: List[MenuFile], titles: List[str], 
         starts = [c.start for c in t.chapters][: author.MAX_CHAPTERS]
         chaps = chapters_attr(starts, t.duration or 1.0)
         lines.append("      <pgc>")
+        lines.append("        <pre>subtitle = g3;</pre>")  # the remembered subtitle choice, every title
         lines.append(f"        <vob file={quoteattr(mpg)} chapters={quoteattr(chaps)}/>")
         if end_card:  # Next on the last scene lands here, then the post runs (menu or next movie)
             lines.append(f"        <vob file={quoteattr(end_card)} chapters=\"0\"/>")
@@ -77,6 +79,7 @@ def dvdauthor_xml(author: MenuAuthor, menus: List[MenuFile], titles: List[str], 
         lines.append("      </pgc>")
     for j, mpg in enumerate(extra, start=n + 1):  # intermission cards between double-feature movies
         lines.append("      <pgc>")
+        lines.append("        <pre>subtitle = g3;</pre>")  # the remembered subtitle choice, every title
         lines.append(f"        <vob file={quoteattr(mpg)}/>")
         lines.append(f"        <post>{author.title_post(j, n)}</post>")
         lines.append("      </pgc>")

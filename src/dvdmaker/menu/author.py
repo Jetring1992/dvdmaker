@@ -228,7 +228,8 @@ class MenuAuthor:
             return f"audio = {int(a.arg)}; jump menu {page_index};"
         if a.kind == "subtitle":
             n = int(a.arg)
-            return ("subtitle = 0;" if n < 0 else f"subtitle = {64 + n};") + f" jump menu {page_index};"
+            v = 0 if n < 0 else 64 + n  # g3 remembers it, so each title can set it again when it starts
+            return f"g3 = {v}; subtitle = g3; jump menu {page_index};"
         raise ValueError(a.kind)
 
     def vmgm_xml(self, files: List[MenuFile]) -> str:
@@ -246,7 +247,9 @@ class MenuAuthor:
         }[s.behaviour.on_insert]
         # Set the subtitle state ourselves: otherwise many players switch subtitles on when their
         # language matches the player's own language setting. 64 = show stream 0; 0 = stream 0, hidden.
-        fpc = ("subtitle = 64; " if s.behaviour.subtitles_on else "subtitle = 0; ") + fpc
+        # g3 keeps the choice, and every title sets subtitle = g3 as it starts, because some players
+        # switch subtitles back on by themselves at the start of a title.
+        fpc = ("g3 = 64; " if s.behaviour.subtitles_on else "g3 = 0; ") + "subtitle = g3; " + fpc
         out = [f"  <vmgm>", f"    <fpc>{fpc}</fpc>", "    <menus>", f"      {video}",
                '      <audio format="ac3" lang="en"/>']
         if subp:

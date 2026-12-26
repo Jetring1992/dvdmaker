@@ -136,9 +136,9 @@ def test_too_many_scenes_are_thinned_to_99_chapters(tmp_path, art):
 def test_subtitles_start_hidden_unless_asked(art, tmp_path):
     c = _feature(art)
     a = MenuAuthor(MenuSpec.from_template("classic"), c, tmp_path)
-    assert "<fpc>subtitle = 0; " in a.vmgm_xml([])
+    assert "<fpc>g3 = 0; subtitle = g3; " in a.vmgm_xml([])
     a.spec.behaviour.subtitles_on = True
-    assert "<fpc>subtitle = 64; " in a.vmgm_xml([])
+    assert "<fpc>g3 = 64; subtitle = g3; " in a.vmgm_xml([])
 
 
 def test_a_main_menu_picture_leaves_each_movie_its_own_art(art):
@@ -163,3 +163,19 @@ def test_music_upload(tmp_path, monkeypatch):
     r = c.post("/api/music/upload?name=Theme.mp3", content=mp3.read_bytes())
     assert r.status_code == 200 and r.json()["path"].endswith(".mp3") and r.json()["name"] == "Theme.mp3"
     assert c.post("/api/music/upload?name=x.mp3", content=b"not music").status_code == 400
+
+
+def test_every_title_sets_the_remembered_subtitle_choice(art, tmp_path):
+    """Some players switch subtitles back on at the start of each title; every title sets them again."""
+    from dvdmaker.authoring.dvd import dvdauthor_xml
+
+    eps = [DiscTitle(name=f"Ep {i}", number=i, duration=600, chapters=[Chapter(start=0)]) for i in (1, 2)]
+    a = MenuAuthor(MenuSpec.from_template("classic"), DiscContent(title="Show", titles=eps), tmp_path)
+    titles = dvdauthor_xml(a, [], ["e1.mpg", "e2.mpg"], str(tmp_path / "D"), end_card="end.mpg").split("<titles>")[1]
+    assert titles.count("<pre>subtitle = g3;</pre>") == titles.count("<pgc>") >= 1
+    fa = MenuAuthor(MenuSpec.from_template("double_feature"), _feature(art), tmp_path)
+    titles = dvdauthor_xml(fa, [], ["m1.mpg", "m2.mpg"], str(tmp_path / "D"), ["i1.mpg"], "end.mpg").split("<titles>")[1]
+    assert titles.count("<pre>subtitle = g3;</pre>") == titles.count("<pgc>") == 3
+    from dvdmaker.menu.render import Action, SpuButton
+    btn = SpuButton("b1", 0, 0, 1, 1, "b1", "b1", "b1", "b1", Action("subtitle", 0))
+    assert a.command(btn, 4) == "g3 = 64; subtitle = g3; jump menu 4;"
