@@ -1,7 +1,7 @@
 # Roadmap
 
 ## Next
-- **Full web interface** matching the [UI demo](https://claude.ai/artifact/54sMgpQcQfx9sjvc2RY81o): library browser with posters, disc planner, menu designer with live preview (the engine and `/api/menu/preview` already exist), burn queue.
+- ~~Full web interface~~ (done: library, disc planner, menu designer, queue, logs, settings)
 - ~~Subtitles on the disc~~ (done: text and PGS, up to 2 tracks)
 - ~~Disc label field~~ (done)
 - ~~Live system bar~~ (done)
