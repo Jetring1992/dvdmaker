@@ -65,11 +65,32 @@ def _rank(lang: str, prefs: Optional[List[str]]) -> int:
 Progress = Callable[[str, float], None]  # (stage, 0..1)
 
 
+def _shorten(t, seconds: float) -> None:
+    """Cut a title to its first `seconds` for a test disc. The chapters keep their order and count,
+    squeezed into the shorter time (at least a second apart), so the scene menus look and work the same."""
+    full = t.duration or 0
+    if not full or full <= seconds:
+        return
+    from dvdmaker.models import Chapter
+    out, last = [], -10.0
+    for c in sorted(t.chapters, key=lambda c: c.start):
+        start = round(c.start * seconds / full, 3)
+        if start <= last + 1 or start >= seconds - 1:
+            continue  # too close to the one before, or past the end
+        out.append(Chapter(start=start, name=c.name, thumb=c.thumb))
+        last = start
+    t.chapters = out
+    t.duration = float(seconds)
+
+
 def build_disc(content: DiscContent, spec: MenuSpec, workdir: str | Path, iso_path: str | Path,
                disc_type: DiscType = DiscType.DVD5, encoder: Optional[Encoder] = None,
                max_audio_tracks: int = 2, progress: Optional[Progress] = None,
                keep_workdir: bool = False, label: Optional[str] = None, max_subtitles: int = 2,
-               audio_langs: Optional[List[str]] = None, subtitle_langs: Optional[List[str]] = None) -> Path:
+               audio_langs: Optional[List[str]] = None, subtitle_langs: Optional[List[str]] = None,
+               test_seconds: Optional[float] = None) -> Path:
+    """test_seconds: build a short test disc - the same menus, but only the first test_seconds
+    of each title, with the chapters squeezed into that time so every scene button still works."""
     work = Path(workdir)
     work.mkdir(parents=True, exist_ok=True)
     hw = detect()
@@ -82,6 +103,9 @@ def build_disc(content: DiscContent, spec: MenuSpec, workdir: str | Path, iso_pa
         if not t.chapters and info.chapters:
             from dvdmaker.models import Chapter
             t.chapters = [Chapter(start=c) for c in info.chapters]
+    if test_seconds:
+        for t in content.titles:
+            _shorten(t, test_seconds)
     total = sum(t.duration for t in content.titles)
     n_audio = max(1, min(max_audio_tracks, min((len(i.audio) for i in infos), default=1)))
     # preferred languages first, then the file's own order
@@ -129,6 +153,7 @@ def build_disc(content: DiscContent, spec: MenuSpec, workdir: str | Path, iso_pa
             or [AudioOut(0)],
             src_dar=info.dar, hdr=info.hdr, film=spec.standard == TVStandard.NTSC and is_film_rate(info.fps),
             encoder=enc, intel_device=hw.intel_device,
+            duration=t.duration if test_seconds else None,
         )
         out = str(work / f"title{i:02d}.mpg")
         run_commands(build_title_commands(job, out, str(tdir)), duration=t.duration,
@@ -155,7 +180,24 @@ def build_disc(content: DiscContent, spec: MenuSpec, workdir: str | Path, iso_pa
     vts = build_video_ts(author, menus, mpgs, work / "DVD", extra, end)
     report("Writing disc image", 0.0)
     label = label or f"{content.title} {content.subtitle or ''} D{content.disc_index}"
+    if test_seconds:
+        label = f"TEST {label}"
     iso = make_iso(vts, iso_path, label)
+    try:  # remember where each title sits, so the disc check can name a bad spot
+        from dvdmaker import discmap
+        size = lambda f: Path(f).stat().st_size if f and Path(f).exists() else 0
+        end_seg = {"name": "the 2-second end card", "seconds": 2, "bytes": size(end)} if end else None
+        segs = []
+        for t, mpg in zip(content.titles, mpgs):
+            segs.append({"name": t.name, "seconds": t.duration, "bytes": size(mpg)})
+            if end_seg and not author.one_stream:
+                segs.append(dict(end_seg))
+        if end_seg and author.one_stream:
+            segs.append(end_seg)
+        segs += [{"name": "the intermission", "seconds": 0, "bytes": size(x)} for x in extra]
+        discmap.build(iso, segs)
+    except Exception as e:  # a missing map only makes the check's report less specific
+        log.warning("Couldn't map the titles on the disc image: %s", e)
     if not keep_workdir:
         shutil.rmtree(work, ignore_errors=True)
     report("Done", 1.0)

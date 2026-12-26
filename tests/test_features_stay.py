@@ -24,7 +24,7 @@ CONTROLS = [
     'maps', 'menuBtn', 'mixBadge', 'mixMsg',
     'mixSwitch', 'musicFile', 'musicMsg', 'navSettings',
     'navStatus', 'noServer', 'notifyMsg', 'pAfterMovie',
-    'pAudio', 'pBalance', 'pBuild', 'pCount',
+    'pAudio', 'pBalance', 'pBuild', 'pTest', 'pCount',
     'pCustom', 'pDiscCtl', 'pDiscs', 'pInsert',
     'pInter', 'pInterWrap', 'pMsg', 'pSubs',
     'pSubsOn', 'pTemplate', 'pTitle', 'planBox',

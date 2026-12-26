@@ -103,7 +103,8 @@ def hardware():
 
 @app.get("/api/drives")
 def drives():
-    return [{**d.model_dump(), "media": burn.media(d.device).model_dump()} for d in burn.drives()]
+    busy = any(j.state in ("burning", "verifying") for j in _jobs.values())
+    return [{**d.model_dump(), "media": burn.media(d.device).model_dump(), "busy": busy} for d in burn.drives()]
 
 
 @app.get("/api/settings")
@@ -306,6 +307,8 @@ class Job(BaseModel):
     server_id: Optional[str] = None
     item_id: Optional[str] = None
     auto: bool = False
+    burned: bool = False  # a disc was burned from this job's image (offers "Burn another copy")
+    test: bool = False    # a short test disc
     task: bool = False  # background work (menu previews, artwork), listed under Settings → Tasks
     _last_stage: Optional[str] = None  # private: for logging stage changes once
 
@@ -430,6 +433,7 @@ def burn_job(job_id: str, confirm: bool = False):
             burn.burn(device, job.iso, speed,
                       progress=lambda f, sp: (setattr(job, "progress", f), setattr(job, "stage", f"Burning at {sp}"),
                                              _track(job, "burn", f)))
+            job.burned = True
             if s.verify:
                 job.state, job.progress, job.stage = "verifying", 0.0, "Waiting for the drive to reload the disc"
                 if not burn.wait_for_disc(device, waiting=lambda: setattr(
@@ -449,9 +453,9 @@ def burn_job(job_id: str, confirm: bool = False):
                 gb = lambda b: f"{b / 1e9:.2f} GB"
                 if chk.differ_at is not None:
                     raise RuntimeError(f"the disc doesn't match the image: it differs {gb(chk.differ_at)} in "
-                                       f"(of {gb(chk.size)}). Try a new blank, or a slower burn speed in Settings.")
+                                       f"(of {gb(chk.size)}){_where(job.iso, chk.differ_at)}. Try a new blank, or a slower burn speed in Settings.")
                 if not chk.ok:
-                    unchecked = _check_message(chk, burned=True)
+                    unchecked = _check_message(chk, burned=True, iso=job.iso)
             if s.eject:
                 burn.eject(device)
                 ejected = True
@@ -590,6 +594,11 @@ def _run_make(job: Job, req: MakeRequest):
                        max_subtitles=s.max_subtitles if req.subtitles else 0, subtitle_langs=s.subtitle_langs)
             job.discs.append({"name": f"Disc {c.disc_index} of {c.disc_count}", "iso": str(iso), "titles": len(c.titles)})
             job.iso = str(iso)
+            try:  # printable disc label and case cover
+                from dvdmaker import labels
+                labels.make(iso, c, spec, label)
+            except Exception as e:
+                log.warning("Couldn't make the printable label and cover: %s", e)
         job.state, job.stage, job.progress = "done", "Ready", 1.0
         if not req.preview:
             notify.send("insert", "Disc image ready", f"{job.title}: put a blank disc in the drive and press Burn.")
@@ -667,12 +676,24 @@ def burn_iso(req: BurnISO):
         raise
 
 
-def _check_message(chk, burned: bool) -> str:
+def _where(iso: Optional[str], byte: Optional[int]) -> str:
+    """' (Twice Upon a Christmas, around 1:12:30)' for a byte on a disc, if the image has a map."""
+    from dvdmaker import discmap
+    if not iso or byte is None:
+        return ""
+    w = discmap.describe(discmap.load(iso), byte // discmap.SECTOR)
+    return f" ({w})" if w else ""
+
+
+def _check_message(chk, burned: bool, iso: Optional[str] = None) -> str:
     """Say what a read-back check found, for a disc that wasn't a perfect match."""
     gb = lambda b: f"{b / 1e9:.2f} GB"
     first = "Burned. " if burned else ""
     if chk.complete and chk.bad_sectors:
-        return (f"{first}Checked to the end: everything matched except {chk.bad_summary()}, which the drive "
+        from dvdmaker import discmap
+        m = discmap.load(iso) if iso else None
+        summary = chk.bad_summary(lambda sec: discmap.describe(m, sec))
+        return (f"{first}Checked to the end: everything matched except {summary}, which the drive "
                 "couldn't read even after retries. The disc may freeze or skip there; play that part to see. "
                 "If it does, burn a new one (single-layer blanks are more reliable in slim drives).")
     return (f"{first}Only {gb(chk.read)} of {gb(chk.size)} could be read back, so the check couldn't finish"
@@ -710,11 +731,11 @@ def check_disc(name: str):
             job.state, job.note = "done", "The disc matches its image exactly. It's good."
         elif chk.differ_at is not None:
             job.state, job.error = "failed", (f"The disc doesn't match: it differs {gb(chk.differ_at)} in "
-                                              f"(of {gb(chk.size)}). Burn a new one.")
+                                              f"(of {gb(chk.size)}){_where(str(iso), chk.differ_at)}. Burn a new one.")
         elif chk.complete and chk.bad_sectors:
-            job.state, job.note = "done", _check_message(chk, burned=False)
+            job.state, job.note = "done", _check_message(chk, burned=False, iso=str(iso))
         else:
-            job.state, job.error = "failed", _check_message(chk, burned=False)
+            job.state, job.error = "failed", _check_message(chk, burned=False, iso=str(iso))
         if s.eject:
             burn.eject(device)
 
@@ -724,7 +745,23 @@ def check_disc(name: str):
 
 @app.get("/api/isos")
 def isos():
-    return [{"name": p.name, "gb": round(p.stat().st_size / 1e9, 2)} for p in sorted(config.OUTPUT_DIR.glob("*.iso"))]
+    from dvdmaker import labels
+    return [{"name": p.name, "gb": round(p.stat().st_size / 1e9, 2), "test": p.stem.endswith("-test"),
+             "prints": sorted({k.split("_")[0] for k in labels.files(p)})}
+            for p in sorted(config.OUTPUT_DIR.glob("*.iso"))]
+
+
+@app.get("/api/isos/{name}/print/{what}")
+def iso_print(name: str, what: str):
+    """The printable case cover or disc label for a disc image: what = cover.pdf, label.pdf, cover.jpg, label.jpg"""
+    from dvdmaker import labels
+    iso = config.OUTPUT_DIR / Path(name).name
+    f = labels.files(iso).get(what.replace(".", "_"))
+    if not f:
+        raise HTTPException(404, "not made for this disc (it's made when a disc image is built)")
+    kind = "application/pdf" if f.suffix == ".pdf" else "image/jpeg"
+    nice = f"{iso.stem} {'case cover' if f.stem == 'cover' else 'disc label'}{f.suffix}"
+    return FileResponse(f, media_type=kind, headers={"Content-Disposition": f'inline; filename="{nice}"'})
 
 
 # ---------------------------------------------------------------- library helpers for the UI
@@ -1228,7 +1265,10 @@ class BuildRequest(BaseModel):
     subtitles: bool = True
     audio_langs: Optional[List[str]] = None     # the languages ticked in the planner
     subtitle_langs: Optional[List[str]] = None  # empty list = no subtitles
+    test: bool = False  # a short test disc: the same menus, the first minute of each title
 
+
+TEST_SECONDS = 60
 
 import queue as _queue
 
@@ -1264,7 +1304,7 @@ def _run_build(job: Job, req: BuildRequest, n: int):
             s = config.load()
             clients = {x.id: _client(x) for x in s.servers}
             job.state, job.stage = "menus", "Downloading artwork"
-            name = _slug(disc.label or f"{req.title} d{n}")
+            name = _slug(disc.label or f"{req.title} d{n}") + ("-test" if req.test else "")
             c = asyncio.run(entries_content(clients, [(e.get("server_id") or s.servers[0].id, e["id"]) for e in disc.entries],
                                             config.WORK_DIR / "art" / name, s.path_mappings,
                                             title=req.title or None, subtitle=req.subtitle, disc_index=n,
@@ -1285,11 +1325,20 @@ def _run_build(job: Job, req: BuildRequest, n: int):
                        encoder=_encoder_choice(s),
                        max_audio_tracks=len(req.audio_langs) if req.audio_langs else s.max_audio, audio_langs=a_langs,
                        max_subtitles=(len(s_langs) if req.subtitle_langs is not None else s.max_subtitles) if req.subtitles else 0,
-                       subtitle_langs=s_langs)
+                       subtitle_langs=s_langs, test_seconds=TEST_SECONDS if req.test else None)
             job.iso = str(iso)
             job.discs = [{"name": disc.label or f"Disc {n}", "iso": str(iso), "titles": len(c.titles)}]
+            try:  # printable disc label and case cover, from the same artwork
+                from dvdmaker import labels
+                labels.make(iso, c, spec, disc.label or None)
+            except Exception as e:
+                log.warning("Couldn't make the printable label and cover: %s", e)
             job.state, job.stage, job.progress = "done", "Ready", 1.0
-            notify.send("insert", "Disc image ready", f"{job.title}: put a blank disc in the drive and press Burn.")
+            if req.test:
+                job.note = (f"Test disc ready: the same menus, with the first {TEST_SECONDS} seconds of each title. "
+                            "Burn it (a rewritable disc is ideal) and try every button in your player.")
+            notify.send("insert", "Test disc ready" if req.test else "Disc image ready",
+                        f"{job.title}: put a blank disc in the drive and press Burn.")
         except Exception as e:
             if job.state == "cancelled":
                 import shutil as sh
@@ -1298,7 +1347,7 @@ def _run_build(job: Job, req: BuildRequest, n: int):
             job.state, job.error = "failed", str(e)[-1500:]
             notify.send("failed", "Disc build failed", f"{job.title}: {job.error[-300:]}")
             return
-    if config.load().auto_burn:
+    if config.load().auto_burn and not req.test:  # a test disc is only burned when you press Burn
         threading.Thread(target=_auto_burn, args=(job,), daemon=True).start()
 
 
@@ -1308,8 +1357,11 @@ def build(req: BuildRequest):
         raise HTTPException(400, "every disc needs at least one title")
     jobs = []
     for n, d in enumerate(req.discs, start=1):
+        if req.test and n > 1:
+            break  # a test disc is made from the first disc of the plan
         first = d.entries[0]
-        job = Job(id=uuid.uuid4().hex[:10], created=time.time() - n * 0.001, title=d.label or f"{req.title} disc {n}",
+        job = Job(id=uuid.uuid4().hex[:10], created=time.time() - n * 0.001, test=req.test,
+                  title=("Test disc · " if req.test else "") + (d.label or f"{req.title} disc {n}"),
                   server_id=first.get("server_id"), item_id=first.get("id") if req.kind == "movie" else None,
                   stage="Waiting for its turn")
         _jobs[job.id] = job
@@ -1368,4 +1420,7 @@ def delete_iso(name: str):
     if any(j.iso == str(iso) and j.state in ("burning", "verifying") for j in _jobs.values()):
         raise HTTPException(409, "that disc image is being burned")
     iso.unlink()
+    from dvdmaker import discmap, labels
+    discmap.remove(iso)
+    labels.remove(iso)
     return {"ok": True}

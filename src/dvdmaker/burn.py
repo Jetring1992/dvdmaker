@@ -169,10 +169,10 @@ class Check(BaseModel):
     error: Optional[str] = None  # why the read stopped early, as the drive or tool said it
     bad_sectors: List[int] = Field(default_factory=list)  # unreadable even after retries (skipped)
 
-    def bad_summary(self) -> str:
-        """e.g. '1 unreadable spot (64 KB) at 69%'"""
+    def spots(self) -> List[tuple]:
+        """The unreadable sectors grouped into spots: (first, last) for each."""
         if not self.bad_sectors:
-            return ""
+            return []
         spots, start, prev = [], self.bad_sectors[0], self.bad_sectors[0]
         for s in self.bad_sectors[1:] + [None]:
             if s is not None and s - prev <= 64:  # close together: one spot
@@ -181,10 +181,24 @@ class Check(BaseModel):
             spots.append((start, prev))
             if s is not None:
                 start = prev = s
+        return spots
+
+    def bad_summary(self, name=None) -> str:
+        """e.g. '1 unreadable spot (64 KB) at 69% of the disc', or with name (sector -> where it is,
+        e.g. 'Twice Upon a Christmas, around 1:12:30'): '1 unreadable spot (64 KB): Twice Upon…'"""
+        spots = self.spots()
+        if not spots:
+            return ""
         kb = len(self.bad_sectors) * 2
         size = f"{kb} KB" if kb < 2048 else f"{kb / 1024:.1f} MB"
-        where = ", ".join(f"{a * 2048 / max(1, self.size) * 100:.0f}%" for a, _ in spots[:5]) + (", …" if len(spots) > 5 else "")
-        return f"{len(spots)} unreadable spot{'s' if len(spots) > 1 else ''} ({size}) at {where} of the disc"
+        head = f"{len(spots)} unreadable spot{'s' if len(spots) > 1 else ''} ({size})"
+        pct = lambda a: f"{a * 2048 / max(1, self.size) * 100:.0f}% of the disc"
+        named = [name(a) if name else None for a, _ in spots[:5]]
+        more = ", …" if len(spots) > 5 else ""
+        if any(named):
+            return f"{head}: " + "; ".join(n or pct(a) for n, (a, _) in zip(named, spots)) + more
+        return f"{head} at " + ", ".join(f"{a * 2048 / max(1, self.size) * 100:.0f}%" for a, _ in spots[:5]) \
+            + more + " of the disc"
 
     @property
     def complete(self) -> bool:

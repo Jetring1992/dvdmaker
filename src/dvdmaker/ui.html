@@ -45,6 +45,7 @@
   button { height:42px; padding:0 18px; border-radius:9px; border:1px solid #3A4150; background:transparent; color:var(--text); font:inherit; font-weight:600; cursor:pointer; }
   button.primary { background:var(--accent); border-color:var(--accent); color:#1A1206; }
   button.small { height:34px; padding:0 12px; font-size:13px; }
+  a.btnlink { display:inline-flex; align-items:center; height:34px; padding:0 12px; font-size:13px; font-weight:600; border-radius:9px; border:1px solid #3A4150; color:var(--text); text-decoration:none; }
   .pills { display:flex; flex-wrap:wrap; gap:6px; } .pills button { height:34px; padding:0 11px; font-size:13px; background:var(--bg); border-color:#2A2F3A; color:#A9AEB7; }
   .pills button.on { border-color:var(--accent); color:#fff; background:#2A2F3A; }
   .swatch { width:18px; height:18px; border-radius:9px; display:inline-block; border:1px solid #3A4150; vertical-align:middle; }
@@ -219,7 +220,7 @@
         </div>
       </div>
       <div class="opts" id="pDiscs" style="margin-top:18px; grid-template-columns:repeat(auto-fill, minmax(320px, 1fr))"></div>
-      <div class="savebar" style="margin-top:12px"><span class="muted" id="pMsg"></span><button class="primary" id="pBuild" onclick="buildPlan()">Build discs</button></div>
+      <div class="savebar" style="margin-top:12px"><span class="muted" id="pMsg"></span><button id="pTest" onclick="buildPlan(true)" title="A short disc with the same menus and the first minute of each title, to try in your player before burning the real thing. Your plan stays here.">Make a test disc</button><button class="primary" id="pBuild" onclick="buildPlan()">Build discs</button></div>
     </div>
   </section>
 
@@ -416,12 +417,12 @@ async function stats() {
   if (s.ram_total_gb) c.push(`<span class="chip full">RAM ${s.ram_used_gb}/${s.ram_total_gb} GB</span>`);
   if (s.gpu) c.push(`<span class="chip full">GPU ${s.gpu.util.toFixed(0)}% · ${s.gpu.mem_used_gb}/${s.gpu.mem_total_gb} GB · ${s.gpu.temp.toFixed(0)}°C</span>`);
   const dr = d[0]; window.driveNow = dr; if (plan && (location.hash || '').slice(1) === 'planner') dlHint();
-  c.push(dr ? `<span class="chip drive" title="Drive"><span class="dot ${dr.media.blank ? 'ok' : 'warn'}"></span><span class="txt">${dr.media.present ? (dr.media.blank ? 'Blank ' + esc(dr.media.kind) : 'Disc not blank') : 'No disc'}</span></span>` : `<span class="chip drive"><span class="dot warn"></span><span class="txt">No drive</span></span>`);
+  c.push(dr ? `<span class="chip drive" title="Drive"><span class="dot ${dr.media.blank ? 'ok' : 'warn'}"></span><span class="txt">${dr.busy ? 'Burning…' : dr.media.present ? (dr.media.blank ? 'Blank ' + esc(dr.media.kind) : 'Disc not blank') : 'No disc'}</span></span>` : `<span class="chip drive"><span class="dot warn"></span><span class="txt">No drive</span></span>`);
   $('stats').innerHTML = c.join('');
   const card = (title, body) => `<div style="padding:12px; background:#151820; border:1px solid #232733; border-radius:10px; display:flex; flex-direction:column; gap:6px"><span style="font-size:11px; font-weight:700; letter-spacing:.06em; color:var(--muted)">${title}</span>${body}</div>`;
   const dotline = (ok, text, warn) => `<span style="display:flex; align-items:center; gap:6px; font-size:12px; ${ok ? '' : 'color:var(--muted)'}"><span class="dot ${ok ? 'ok' : warn ? 'warn' : ''}"></span>${text}</span>`;
   const driveBody = dr ? `<span style="font-size:13px; font-weight:600">${esc((dr.vendor + ' ' + dr.model).trim() || dr.device)}</span>` +
-      dotline(dr.media.blank, dr.media.present ? (dr.media.blank ? 'Blank ' + esc(dr.media.kind) + (dr.media.capacity_bytes ? ' · ' + (dr.media.capacity_bytes / 1e9).toFixed(1) + ' GB' : '') + ' loaded' : 'Disc in drive is not blank') : 'No disc in drive', true)
+      (dr.busy ? dotline(true, 'Burning or checking a disc…') : dotline(dr.media.blank, dr.media.present ? (dr.media.blank ? 'Blank ' + esc(dr.media.kind) + ' · ' + blankSize(dr.media) + ' loaded' : 'Disc in drive is not blank') : 'No disc in drive', true))
     : dotline(false, 'No drive found', true);
   const kinds = ['plex', 'jellyfin', 'emby'];
   const srvBody = kinds.map((k) => { const sv = servers.find((x) => x.kind === k); const name = k[0].toUpperCase() + k.slice(1);
@@ -693,9 +694,9 @@ function removeEntry(pos) {
 }
 function setDiscCount(delta) { const k = Math.max(1, Math.min(plan.order.length, plan.sizes.length + delta)); plan.sizes = split(plan.order.map((i) => plan.entries[i].duration || 2700), k); plan.labels = []; renderPlan(); }
 function balance() { setDiscCount(0); }
-async function buildPlan() {
+async function buildPlan(test = false) {
   const groups = discGroups();
-  const body = { kind: plan.kind, title: $('pTitle').value || plan.title, subtitle: plan.kind === 'mix' || plan.kind === 'features' ? null : plan.subtitle, template: $('pTemplate').value,
+  const body = { test, kind: plan.kind, title: $('pTitle').value || plan.title, subtitle: plan.kind === 'mix' || plan.kind === 'features' ? null : plan.subtitle, template: $('pTemplate').value,
     disc_type: opt.disc_type, subtitles: true,
     audio_langs: (plan.audio || []).filter((a) => a.on).map((a) => a.lang),
     subtitle_langs: (plan.subs || []).filter((x) => x.on).map((x) => x.lang),
@@ -705,6 +706,11 @@ async function buildPlan() {
       m.behaviour.subtitles_on = $('pSubsOn').checked;
       return m; })(),
     discs: groups.map((g, d) => ({ label: plan.labels[d] ?? defaultLabel(g, d), entries: g.map((i) => ({ server_id: plan.entries[i].server_id, id: plan.entries[i].id })) })) };
+  if (test) {  // keep the plan, so the real discs can be built after trying the test one
+    try { await api('/api/build', body); toast('Test disc queued', 'The same menus with the first minute of each title' + (groups.length > 1 ? ' (from disc 1)' : '') + '. Your plan is still in Make a disc.'); location.hash = '#queue'; refresh(); }
+    catch (e) { $('pMsg').textContent = e.message; }
+    return;
+  }
   try { await api('/api/build', body); if (plan.kind === 'mix' || plan.kind === 'features') { mix = []; saveMix(); } plan = null; location.hash = '#queue'; refresh(); }
   catch (e) { $('pMsg').textContent = e.message; }
 }
@@ -997,6 +1003,8 @@ async function copyText(text, btn) {
   }
   if (btn) { const was = btn.textContent; btn.textContent = ok ? 'Copied ✓' : 'Couldn’t copy'; setTimeout(() => { btn.textContent = was; }, 1800); }
 }
+// the size printed on the blank (4.7 or 8.5 GB), not the drive's running free-space figure
+function blankSize(m) { return m.dual_layer ? '8.5 GB' : (m.capacity_bytes && m.capacity_bytes < 3e9 ? (m.capacity_bytes / 1e9).toFixed(1) + ' GB' : '4.7 GB'); }
 function fmtLeft(sec) {
   if (sec < 60) return 'a minute';
   const m = Math.round(sec / 60);
@@ -1038,10 +1046,10 @@ async function refresh() {
       <div class="row" style="justify-content:space-between; align-items:center"><b>${esc(j.title)}${j.auto ? ' <span class="muted">· from your collection</span>' : ''}</b>
         <span class="row" style="gap:8px; align-items:center"><span class="muted">${STATE[j.state] || esc(j.state)}</span>${['burning', 'verifying'].includes(j.state) ? '' :
           `<button class="small" onclick="removeJob('${j.id}', '${j.state}')" aria-label="${['done', 'failed', 'cancelled'].includes(j.state) ? 'Remove' : 'Cancel'}" title="${['done', 'failed', 'cancelled'].includes(j.state) ? 'Remove' : 'Cancel'}">✕</button>`}</span></div>
-      ${!['done', 'failed', 'cancelled'].includes(j.state) ? `<div class="muted">${esc(j.stage)}${j.eta != null ? ` · <b style="color:var(--text)">about ${fmtLeft(j.eta)} left</b>` : ''}</div><div class="bar"><div style="width:${Math.round(j.progress * 100)}%"></div></div>` : ''}
+      ${!['done', 'failed', 'cancelled'].includes(j.state) ? `<div class="muted">${esc(j.stage)}${j.eta != null ? ` · <b style="color:var(--text)">about ${fmtLeft(j.eta)} left</b>` : ['encoding', 'burning', 'verifying'].includes(j.state) ? ' · <span>Estimating time left…</span>' : ''}</div><div class="bar"><div style="width:${Math.round(j.progress * 100)}%"></div></div>` : ''}
       ${j.error ? `<div class="err">${esc(j.error)}</div>` : ''}
       ${j.note ? `<div class="muted">${esc(j.note)}</div>` : ''}
-      <div class="row" style="margin-top:6px; gap:8px"><button class="small" type="button" onclick="toggleLog('${j.id}')">${openLogs.has(j.id) ? 'Hide log' : 'Log'}</button>${openLogs.has(j.id) ? `<button class="small" type="button" onclick="copyText((jobLogs['${j.id}'] || []).join('\\n'), this)">Copy log</button>` : ''}</div>
+      <div class="row" style="margin-top:6px; gap:8px">${j.burned && j.state === 'done' && j.iso ? `<button class="small primary" type="button" onclick="burn('${esc(j.iso.split('/').pop())}')" title="Put the next blank in the drive, then press this to burn the same disc again">Burn another copy</button>` : ''}<button class="small" type="button" onclick="toggleLog('${j.id}')">${openLogs.has(j.id) ? 'Hide log' : 'Log'}</button>${openLogs.has(j.id) ? `<button class="small" type="button" onclick="copyText((jobLogs['${j.id}'] || []).join('\\n'), this)">Copy log</button>` : ''}</div>
       ${openLogs.has(j.id) ? `<pre class="logbox small" id="jl-${j.id}">${logHtml(jobLogs[j.id] || []) || 'Loading…'}</pre>` : ''}
       ${(j.discs || []).filter((d) => !d.previews).map((d) => `<div class="muted">${esc(d.name)} ready to burn</div>`).join('')}
     </div>`).join('') || '<p class="muted">Nothing yet.</p>';
@@ -1053,7 +1061,7 @@ async function refresh() {
     else if (j) $('makeMsg').textContent = j.stage || 'Working…';
   }
   const isos = await api('/api/isos').catch(() => []);
-  $('isos').innerHTML = isos.map((i) => `<div class="line"><span>${esc(i.name)} <span class="muted">· ${i.gb} GB</span></span><span class="row" style="gap:8px"><button class="small" onclick="deleteIso('${esc(i.name)}')">Delete</button><button class="small" onclick="checkDisc('${esc(i.name)}')" title="Put a disc you burned from this image in the drive, and compare it">Check</button><button class="primary small" onclick="burn('${esc(i.name)}')">Burn</button></span></div>`).join('') || '<p class="muted">None yet.</p>';
+  $('isos').innerHTML = isos.map((i) => `<div class="line"><span>${esc(i.name)} <span class="muted">· ${i.gb} GB</span>${i.test ? ' <span class="chip" title="A short test disc: the first minute of each title">TEST</span>' : ''}</span><span class="row" style="gap:8px">${(i.prints || []).includes('cover') ? `<a class="btnlink small" href="/api/isos/${encodeURIComponent(i.name)}/print/cover.pdf" target="_blank" title="Case cover for a standard DVD case. Print at Actual size (100%) on Letter paper, landscape">Print cover</a>` : ''}${(i.prints || []).includes('label') ? `<a class="btnlink small" href="/api/isos/${encodeURIComponent(i.name)}/print/label.pdf" target="_blank" title="Two disc labels (117 mm, 41 mm hole) on Letter paper. Print at Actual size (100%)">Print label</a>` : ''}<button class="small" onclick="deleteIso('${esc(i.name)}')">Delete</button><button class="small" onclick="checkDisc('${esc(i.name)}')" title="Put a disc you burned from this image in the drive, and compare it">Check</button><button class="primary small" onclick="burn('${esc(i.name)}')">Burn</button></span></div>`).join('') || '<p class="muted">None yet.</p>';
 }
 async function checkDisc(iso) {
   try { await api(`/api/isos/${encodeURIComponent(iso)}/check`, null, 'POST'); refresh(); } catch (e) { alert(e.message); }
