@@ -5,7 +5,9 @@
 - ~~Subtitles on the disc~~ (done: text and PGS, up to 2 tracks)
 - ~~Disc label field~~ (done)
 - ~~Live system bar~~ (done)
-- **Test burn**: a 1-minute disc image with the real menus, to check a player before burning the whole thing.
+- ~~Test disc~~ (done: the real menus with the first minute of each title)
+- ~~Bad spots named by title and time in the disc check~~ (done)
+- ~~Burn another copy~~ (done)
 
 ## Blu-ray
 For people with a Blu-ray burner. Plays only in Blu-ray players.
@@ -17,5 +19,5 @@ For people with a Blu-ray burner. Plays only in Blu-ray players.
 
 ## Later
 - Audio CDs from a music library.
-- Printable disc labels and case inserts from the same artwork.
+- ~~Printable disc labels and case covers from the same artwork~~ (done)
 - Community Applications listing.
